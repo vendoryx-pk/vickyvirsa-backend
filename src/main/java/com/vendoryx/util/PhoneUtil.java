@@ -2,7 +2,7 @@ package com.vendoryx.util;
 
 /**
  * Pakistan phone normalization used by guest checkout and order tracking.
- * DB expects E.164 {@code ^\\+[0-9]{10,15}$}.
+ * Orders / track use E.164; customers table stores local {@code 03XXXXXXXXX}.
  */
 public final class PhoneUtil {
 
@@ -10,24 +10,32 @@ public final class PhoneUtil {
 
     /**
      * Accepts 03XXXXXXXXX / 3XXXXXXXXX / 92... / +92...
-     * @return E.164 or null if invalid
+     * @return E.164 ({@code +92...}) or null if invalid
      */
     public static String normalizePhoneE164(String phone) {
+        String local = normalizePhoneLocal03(phone);
+        if (local == null) {
+            return null;
+        }
+        return "+92" + local.substring(1);
+    }
+
+    /**
+     * Digits-only local mobile: {@code 03XXXXXXXXX} (11 digits).
+     * @return local form or null if invalid
+     */
+    public static String normalizePhoneLocal03(String phone) {
         if (phone == null || phone.isBlank()) {
             return null;
         }
-        String p = phone.replaceAll("[\\s-]", "");
-        if (p.matches("^\\+[0-9]{10,15}$")) {
-            return p;
+        String digits = phone.replaceAll("\\D", "");
+        if (digits.startsWith("92") && digits.length() == 12) {
+            digits = "0" + digits.substring(2);
+        } else if (digits.length() == 10 && digits.startsWith("3")) {
+            digits = "0" + digits;
         }
-        if (p.matches("^03[0-9]{9}$")) {
-            return "+92" + p.substring(1);
-        }
-        if (p.matches("^3[0-9]{9}$")) {
-            return "+92" + p;
-        }
-        if (p.matches("^92[0-9]{10}$")) {
-            return "+" + p;
+        if (digits.matches("^03[0-9]{9}$")) {
+            return digits;
         }
         return null;
     }

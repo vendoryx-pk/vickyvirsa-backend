@@ -95,6 +95,24 @@
     </servlet-mapping>
 
     <servlet>
+        <servlet-name>AdminOrderPrintServlet</servlet-name>
+        <servlet-class>com.vendoryx.servlet.AdminOrderPrintServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>AdminOrderPrintServlet</servlet-name>
+        <url-pattern>/api/admin/orders/print</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>AdminOrderCourierSlipsServlet</servlet-name>
+        <servlet-class>com.vendoryx.servlet.AdminOrderCourierSlipsServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>AdminOrderCourierSlipsServlet</servlet-name>
+        <url-pattern>/api/admin/orders/courier-slips</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
         <servlet-name>AdminProductServlet</servlet-name>
         <servlet-class>com.vendoryx.servlet.AdminProductServlet</servlet-class>
     </servlet>
@@ -146,5 +164,23 @@
     <servlet-mapping>
         <servlet-name>AdminUploadSignServlet</servlet-name>
         <url-pattern>/api/admin/uploads/sign</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>AdminCustomerServlet</servlet-name>
+        <servlet-class>com.vendoryx.servlet.AdminCustomerServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>AdminCustomerServlet</servlet-name>
+        <url-pattern>/api/admin/customers</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>AdminCustomerExportServlet</servlet-name>
+        <servlet-class>com.vendoryx.servlet.AdminCustomerExportServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>AdminCustomerExportServlet</servlet-name>
+        <url-pattern>/api/admin/customers/export</url-pattern>
     </servlet-mapping>
 </web-app>

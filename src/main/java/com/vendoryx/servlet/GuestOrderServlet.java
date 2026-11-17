@@ -22,7 +22,8 @@ import java.util.Map;
 
 /**
  * Public guest checkout (no auth) — VickyVirsa B2C.
- * Body: { customerName, phone, address, city, notes?, items:[{productId, quantity}] }
+ * Body: { customerName, phone, address, city, notes?, email?, whatsapp?, marketingConsent?,
+ *         items:[{productId, quantity}] }
  */
 public class GuestOrderServlet extends HttpServlet {
 
@@ -50,6 +51,12 @@ public class GuestOrderServlet extends HttpServlet {
             String address = JsonUtil.text(body, "address");
             String city = JsonUtil.text(body, "city");
             String notes = JsonUtil.text(body, "notes");
+            String email = JsonUtil.textAny(body, "email");
+            String whatsapp = JsonUtil.textAny(body, "whatsapp", "whatsApp");
+            Boolean marketingConsent = JsonUtil.bool(body, "marketingConsent");
+            if (marketingConsent == null) {
+                marketingConsent = JsonUtil.bool(body, "marketing_consent");
+            }
 
             if (!body.has("items") || !body.get("items").isJsonArray()) {
                 JsonUtil.writeError(response, HttpServletResponse.SC_BAD_REQUEST, "items[] is required");
@@ -71,7 +78,7 @@ public class GuestOrderServlet extends HttpServlet {
             }
 
             Map<String, Object> created = orderService.placeGuestOrder(
-                    customerName, phone, address, city, notes, items);
+                    customerName, phone, address, city, notes, email, whatsapp, marketingConsent, items);
             JsonUtil.writeSuccess(response, "Order placed", created);
         } catch (BusinessException e) {
             JsonUtil.writeError(response, e.getHttpStatus(), e.getMessage());

@@ -21,6 +21,8 @@ Java 17 embedded Tomcat app, Docker / Render ready.
 ## Guest checkout (one-time Neon SQL)
 
 Run `sql/guest_checkout_columns.sql` before using `POST /api/orders/guest`.
+Run `sql/customers_profile_columns.sql` for customer whatsapp/city/marketing_consent (guest upsert + admin CRM).
+Run `sql/orders_status_add_packed.sql` if status `PACKED` hits `orders_order_status_check` (app flow: CONFIRMED → PACKED → DISPATCHED).
 | `VENDORYX_WEBAPP_DIR` | auto | Override webapp path (container: `/app/webapp`) |
 | `VENDORYX_CLASSES_DIR` | auto | Override classes path (container: `/app/classes`) |
 

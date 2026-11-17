@@ -96,6 +96,233 @@ public class AdminOrderDAO {
         }
     }
 
+    /**
+     * Print/packing list: orders in [from, to] (to day inclusive), optional status (null = all),
+     * each with line items. Ordered by created_at ASC.
+     */
+    public List<Map<String, Object>> listForPrint(LocalDate from, LocalDate to, String status)
+            throws SQLException {
+        StringBuilder where = new StringBuilder("""
+                WHERE o.created_at >= ?
+                  AND o.created_at < ?
+                """);
+        List<Object> params = new ArrayList<>();
+        params.add(Timestamp.valueOf(from.atStartOfDay()));
+        params.add(Timestamp.valueOf(to.plusDays(1).atStartOfDay()));
+
+        if (status != null && !status.isBlank()) {
+            where.append(" AND o.order_status = ?");
+            params.add(status.trim().toUpperCase());
+        }
+
+        String sql = """
+                SELECT o.order_id, o.order_number,
+                       COALESCE(NULLIF(TRIM(o.ship_name), ''), o.customer_name) AS customer_name,
+                       COALESCE(NULLIF(TRIM(o.ship_phone), ''), o.customer_phone) AS phone,
+                       NULLIF(TRIM(o.ship_email), '') AS email,
+                       COALESCE(NULLIF(TRIM(o.ship_address), ''), o.customer_address) AS address,
+                       COALESCE(NULLIF(TRIM(o.ship_city), ''), o.customer_city) AS city,
+                       o.subtotal, o.shipping_fee, o.total_amount,
+                       o.payment_method, o.order_status, o.created_at,
+                       o.customer_notes, o.admin_notes
+                FROM orders o
+                """ + where + " ORDER BY o.created_at ASC, o.order_id ASC";
+
+        List<Map<String, Object>> orders = new ArrayList<>();
+        List<Long> orderIds = new ArrayList<>();
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            bind(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long orderId = rs.getLong("order_id");
+                    orderIds.add(orderId);
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("orderId", orderId);
+                    m.put("orderNumber", rs.getString("order_number"));
+                    m.put("customerName", rs.getString("customer_name"));
+                    m.put("phone", rs.getString("phone"));
+                    m.put("email", rs.getString("email"));
+                    m.put("address", rs.getString("address"));
+                    m.put("city", rs.getString("city"));
+                    m.put("subtotal", rs.getBigDecimal("subtotal"));
+                    m.put("shippingFee", rs.getBigDecimal("shipping_fee"));
+                    m.put("total", rs.getBigDecimal("total_amount"));
+                    m.put("paymentMethod", rs.getString("payment_method"));
+                    m.put("status", rs.getString("order_status"));
+                    m.put("createdAt", ts(rs.getTimestamp("created_at")));
+                    m.put("customerNote", rs.getString("customer_notes"));
+                    m.put("internalNote", rs.getString("admin_notes"));
+                    m.put("items", new ArrayList<Map<String, Object>>());
+                    orders.add(m);
+                }
+            }
+
+            if (!orderIds.isEmpty()) {
+                Map<Long, List<Map<String, Object>>> itemsByOrder = loadItemsForOrders(conn, orderIds);
+                for (Map<String, Object> order : orders) {
+                    long id = ((Number) order.get("orderId")).longValue();
+                    order.put("items", itemsByOrder.getOrDefault(id, List.of()));
+                }
+            }
+        }
+        return orders;
+    }
+
+    /**
+     * Courier slip payload only — no internal notes, prices beyond COD total, or stock/cost.
+     * Filter by order ids (preferred) or by status. Ordered by created_at ASC.
+     */
+    public List<Map<String, Object>> listCourierSlips(List<Long> orderIds, String status)
+            throws SQLException {
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> params = new ArrayList<>();
+
+        if (orderIds != null && !orderIds.isEmpty()) {
+            where.append(" AND o.order_id IN (");
+            for (int i = 0; i < orderIds.size(); i++) {
+                if (i > 0) {
+                    where.append(',');
+                }
+                where.append('?');
+                params.add(orderIds.get(i));
+            }
+            where.append(')');
+        } else if (status != null && !status.isBlank()) {
+            where.append(" AND o.order_status = ?");
+            params.add(status.trim().toUpperCase());
+        } else {
+            return List.of();
+        }
+
+        String sql = """
+                SELECT o.order_id, o.order_number, o.created_at,
+                       COALESCE(NULLIF(TRIM(o.ship_name), ''), o.customer_name) AS customer_name,
+                       COALESCE(NULLIF(TRIM(o.ship_phone), ''), o.customer_phone) AS phone,
+                       COALESCE(NULLIF(TRIM(o.ship_address), ''), o.customer_address) AS address,
+                       COALESCE(NULLIF(TRIM(o.ship_city), ''), o.customer_city) AS city,
+                       o.total_amount, o.customer_notes
+                FROM orders o
+                """ + where + " ORDER BY o.created_at ASC, o.order_id ASC";
+
+        List<Map<String, Object>> slips = new ArrayList<>();
+        List<Long> foundIds = new ArrayList<>();
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int i = 0; i < params.size(); i++) {
+                Object v = params.get(i);
+                if (v instanceof Long l) {
+                    ps.setLong(i + 1, l);
+                } else {
+                    ps.setString(i + 1, String.valueOf(v));
+                }
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long orderId = rs.getLong("order_id");
+                    foundIds.add(orderId);
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("orderId", orderId);
+                    m.put("orderNumber", rs.getString("order_number"));
+                    m.put("createdAt", ts(rs.getTimestamp("created_at")));
+                    m.put("customerName", rs.getString("customer_name"));
+                    m.put("phone", rs.getString("phone"));
+                    m.put("address", rs.getString("address"));
+                    m.put("city", rs.getString("city"));
+                    m.put("codAmount", rs.getBigDecimal("total_amount"));
+                    // customer_notes intentionally omitted from courier slips
+                    m.put("items", new ArrayList<Map<String, Object>>());
+                    slips.add(m);
+                }
+            }
+
+            if (!foundIds.isEmpty()) {
+                Map<Long, List<Map<String, Object>>> itemsByOrder = loadCourierItemsForOrders(conn, foundIds);
+                for (int i = 0; i < slips.size(); i++) {
+                    slips.get(i).put("items", itemsByOrder.getOrDefault(foundIds.get(i), List.of()));
+                }
+            }
+        }
+        return slips;
+    }
+
+    private Map<Long, List<Map<String, Object>>> loadItemsForOrders(Connection conn, List<Long> orderIds)
+            throws SQLException {
+        StringBuilder placeholders = new StringBuilder();
+        for (int i = 0; i < orderIds.size(); i++) {
+            if (i > 0) {
+                placeholders.append(',');
+            }
+            placeholders.append('?');
+        }
+        String sql = """
+                SELECT order_id, product_name, variant_name, quantity, unit_price, line_total
+                FROM order_items
+                WHERE order_id IN (""" + placeholders + ") ORDER BY order_id, order_item_id";
+
+        Map<Long, List<Map<String, Object>>> byOrder = new LinkedHashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int i = 0; i < orderIds.size(); i++) {
+                ps.setLong(i + 1, orderIds.get(i));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long orderId = rs.getLong("order_id");
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("productName", rs.getString("product_name"));
+                    item.put("variantName", rs.getString("variant_name"));
+                    item.put("quantity", rs.getInt("quantity"));
+                    item.put("price", rs.getBigDecimal("unit_price"));
+                    item.put("lineTotal", rs.getBigDecimal("line_total"));
+                    byOrder.computeIfAbsent(orderId, k -> new ArrayList<>()).add(item);
+                }
+            }
+        }
+        return byOrder;
+    }
+
+    /** Courier items: name + qty only (no unit price / line total). */
+    private Map<Long, List<Map<String, Object>>> loadCourierItemsForOrders(Connection conn, List<Long> orderIds)
+            throws SQLException {
+        StringBuilder placeholders = new StringBuilder();
+        for (int i = 0; i < orderIds.size(); i++) {
+            if (i > 0) {
+                placeholders.append(',');
+            }
+            placeholders.append('?');
+        }
+        String sql = """
+                SELECT order_id, product_name, variant_name, quantity
+                FROM order_items
+                WHERE order_id IN (""" + placeholders + ") ORDER BY order_id, order_item_id";
+
+        Map<Long, List<Map<String, Object>>> byOrder = new LinkedHashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int i = 0; i < orderIds.size(); i++) {
+                ps.setLong(i + 1, orderIds.get(i));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long orderId = rs.getLong("order_id");
+                    String productName = rs.getString("product_name");
+                    String variantName = rs.getString("variant_name");
+                    String name = productName;
+                    if (variantName != null && !variantName.isBlank()
+                            && (productName == null || !variantName.equalsIgnoreCase(productName.trim()))) {
+                        name = (productName == null || productName.isBlank())
+                                ? variantName
+                                : productName + " (" + variantName + ")";
+                    }
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("name", name);
+                    item.put("qty", rs.getInt("quantity"));
+                    byOrder.computeIfAbsent(orderId, k -> new ArrayList<>()).add(item);
+                }
+            }
+        }
+        return byOrder;
+    }
+
     public Map<String, Object> lockOrder(Connection conn, long orderId) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT order_id FROM orders WHERE order_id = ? FOR UPDATE")) {

@@ -111,39 +111,156 @@ public class GuestCheckoutDAO {
         }
     }
 
-    /** Find-or-create by E.164 phone (unique). Updates name on conflict. */
-    public long findOrCreateCustomer(Connection conn, String fullName, String phoneE164) throws SQLException {
+    /**
+     * Upsert by phone inside the order transaction.
+     * Lookup accepts local {@code 03...} and legacy E.164; stores local {@code 03...}.
+     * Non-blank name/email/whatsapp/city overwrite; blank values keep existing.
+     * {@code marketingConsent == null} leaves consent unchanged (insert defaults false).
+     * Always bumps {@code total_orders}, {@code total_spent}, {@code last_order_at}.
+     */
+    public long upsertCustomer(Connection conn, String fullName, String phoneLocal03, String phoneE164,
+                               String email, String whatsapp, String city, Boolean marketingConsent,
+                               BigDecimal orderTotal) throws SQLException {
+        Long existingId = findCustomerIdByPhone(conn, phoneLocal03, phoneE164);
+        if (existingId != null) {
+            updateCustomerProfile(conn, existingId, fullName, phoneLocal03, email, whatsapp, city,
+                    marketingConsent, orderTotal);
+            return existingId;
+        }
+        try {
+            return insertCustomer(conn, fullName, phoneLocal03, email, whatsapp, city,
+                    marketingConsent, orderTotal);
+        } catch (SQLException e) {
+            // Concurrent insert on same phone — lock existing row and update.
+            if (!"23505".equals(e.getSQLState())) {
+                throw e;
+            }
+            Long racedId = findCustomerIdByPhone(conn, phoneLocal03, phoneE164);
+            if (racedId == null) {
+                throw e;
+            }
+            updateCustomerProfile(conn, racedId, fullName, phoneLocal03, email, whatsapp, city,
+                    marketingConsent, orderTotal);
+            return racedId;
+        }
+    }
+
+    private Long findCustomerIdByPhone(Connection conn, String phoneLocal03, String phoneE164)
+            throws SQLException {
         String sql = """
-                INSERT INTO customers (full_name, phone)
-                VALUES (?, ?)
-                ON CONFLICT (phone) DO UPDATE
-                SET full_name = EXCLUDED.full_name,
-                    updated_at = now()
-                RETURNING customer_id
+                SELECT customer_id FROM customers
+                WHERE phone = ? OR phone = ?
+                ORDER BY CASE WHEN phone = ? THEN 0 ELSE 1 END
+                LIMIT 1
+                FOR UPDATE
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, fullName);
+            ps.setString(1, phoneLocal03);
             ps.setString(2, phoneE164);
+            ps.setString(3, phoneLocal03);
             try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
+                if (!rs.next()) {
+                    return null;
+                }
                 return rs.getLong(1);
             }
         }
     }
 
-    public void bumpCustomerStats(Connection conn, long customerId, BigDecimal orderTotal) throws SQLException {
+    private void updateCustomerProfile(Connection conn, long customerId, String fullName,
+                                       String phoneLocal03, String email, String whatsapp, String city,
+                                       Boolean marketingConsent, BigDecimal orderTotal) throws SQLException {
         String sql = """
-                UPDATE customers
-                SET total_orders = total_orders + 1,
+                UPDATE customers SET
+                    phone = ?,
+                    full_name = CASE
+                        WHEN ? IS NOT NULL AND BTRIM(?) <> '' THEN BTRIM(?)
+                        ELSE full_name
+                    END,
+                    email = CASE
+                        WHEN ? IS NOT NULL AND BTRIM(?) <> '' THEN BTRIM(?)
+                        ELSE email
+                    END,
+                    whatsapp = CASE
+                        WHEN ? IS NOT NULL AND BTRIM(?) <> '' THEN BTRIM(?)
+                        ELSE whatsapp
+                    END,
+                    city = CASE
+                        WHEN ? IS NOT NULL AND BTRIM(?) <> '' THEN BTRIM(?)
+                        ELSE city
+                    END,
+                    marketing_consent = COALESCE(?, marketing_consent),
+                    total_orders = total_orders + 1,
                     total_spent = total_spent + ?,
                     last_order_at = now(),
                     updated_at = now()
                 WHERE customer_id = ?
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setBigDecimal(1, orderTotal);
-            ps.setLong(2, customerId);
+            int i = 1;
+            ps.setString(i++, phoneLocal03);
+            i = bindNullableTextThrice(ps, i, fullName);
+            i = bindNullableTextThrice(ps, i, email);
+            i = bindNullableTextThrice(ps, i, whatsapp);
+            i = bindNullableTextThrice(ps, i, city);
+            if (marketingConsent == null) {
+                ps.setNull(i++, Types.BOOLEAN);
+            } else {
+                ps.setBoolean(i++, marketingConsent);
+            }
+            ps.setBigDecimal(i++, orderTotal);
+            ps.setLong(i, customerId);
             ps.executeUpdate();
+        }
+    }
+
+    private long insertCustomer(Connection conn, String fullName, String phoneLocal03,
+                                String email, String whatsapp, String city, Boolean marketingConsent,
+                                BigDecimal orderTotal) throws SQLException {
+        String sql = """
+                INSERT INTO customers (
+                    full_name, phone, email, whatsapp, city, marketing_consent,
+                    total_orders, total_spent, last_order_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, now())
+                RETURNING customer_id
+                """;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, fullName);
+            ps.setString(2, phoneLocal03);
+            setNullableString(ps, 3, email);
+            setNullableString(ps, 4, whatsapp);
+            setNullableString(ps, 5, city);
+            ps.setBoolean(6, marketingConsent != null && marketingConsent);
+            ps.setBigDecimal(7, orderTotal);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new SQLException("Failed to insert customer");
+                }
+                return rs.getLong(1);
+            }
+        }
+    }
+
+    private static int bindNullableTextThrice(PreparedStatement ps, int start, String value)
+            throws SQLException {
+        if (value == null || value.isBlank()) {
+            ps.setNull(start, Types.VARCHAR);
+            ps.setNull(start + 1, Types.VARCHAR);
+            ps.setNull(start + 2, Types.VARCHAR);
+        } else {
+            String trimmed = value.trim();
+            ps.setString(start, trimmed);
+            ps.setString(start + 1, trimmed);
+            ps.setString(start + 2, trimmed);
+        }
+        return start + 3;
+    }
+
+    private static void setNullableString(PreparedStatement ps, int index, String value) throws SQLException {
+        if (value == null || value.isBlank()) {
+            ps.setNull(index, Types.VARCHAR);
+        } else {
+            ps.setString(index, value.trim());
         }
     }
 

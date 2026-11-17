@@ -10,6 +10,7 @@ import com.vendoryx.dao.OrderDAO;
 import com.vendoryx.dao.ProductDAO;
 import com.vendoryx.model.Order;
 import com.vendoryx.model.OrderItem;
+import com.vendoryx.util.EmailUtil;
 import com.vendoryx.util.PhoneUtil;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -29,7 +30,8 @@ public class OrderService {
     /** Allowed transitions among orders.order_status_check values. */
     private static final Map<String, Set<String>> ADMIN_TRANSITIONS = Map.of(
             "PENDING", Set.of("CONFIRMED", "CANCELLED"),
-            "CONFIRMED", Set.of("DISPATCHED", "CANCELLED"),
+            "CONFIRMED", Set.of("PACKED", "CANCELLED"),
+            "PACKED", Set.of("DISPATCHED", "CANCELLED"),
             "DISPATCHED", Set.of("DELIVERED", "RETURNED"),
             "DELIVERED", Set.of("RETURNED"),
             "CANCELLED", Set.of(),
@@ -43,24 +45,43 @@ public class OrderService {
 
     /**
      * Guest B2C COD checkout against VickyVirsa Neon schema.
-     * Request shape unchanged: customerName, phone, address, city, notes?, items[{productId, quantity}].
-     * productId resolves to cheapest active variant; client prices ignored.
+     * Body: customerName, phone, address, city, notes?, email?, whatsapp?, marketingConsent?,
+     * items[{productId, quantity}]. productId → cheapest active variant; client prices ignored.
+     * Customer upsert runs in the same DB transaction as the order.
      */
     public Map<String, Object> placeGuestOrder(String customerName, String phone, String address,
-                                               String city, String notes,
+                                               String city, String notes, String email,
+                                               String whatsapp, Boolean marketingConsent,
                                                List<Map.Entry<Integer, Integer>> rawItems)
             throws BusinessException, SQLException {
 
         String name = requireText(customerName, "customerName");
         String phoneRaw = requireText(phone, "phone");
+        String phoneLocal03 = PhoneUtil.normalizePhoneLocal03(phoneRaw);
         String phoneE164 = PhoneUtil.normalizePhoneE164(phoneRaw);
-        if (phoneE164 == null) {
+        if (phoneLocal03 == null || phoneE164 == null) {
             throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST,
                     "Invalid phone format (use 03XXXXXXXXX or +92XXXXXXXXXX)");
         }
         String addr = requireText(address, "address");
         String cityNorm = requireText(city, "city");
         String notesNorm = notes != null && !notes.isBlank() ? notes.trim() : null;
+
+        String emailNorm;
+        try {
+            emailNorm = EmailUtil.normalizeOptional(email);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST, e.getMessage());
+        }
+
+        String whatsappNorm = null;
+        if (whatsapp != null && !whatsapp.isBlank()) {
+            whatsappNorm = PhoneUtil.normalizePhoneLocal03(whatsapp);
+            if (whatsappNorm == null) {
+                throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST,
+                        "Invalid whatsapp format (use 03XXXXXXXXX or +92XXXXXXXXXX)");
+            }
+        }
 
         if (rawItems == null || rawItems.isEmpty()) {
             throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST, "items must not be empty");
@@ -120,10 +141,12 @@ public class OrderService {
                 BigDecimal total = subtotal.add(shippingFee).subtract(discount)
                         .setScale(2, RoundingMode.HALF_UP);
 
-                long customerId = guestCheckoutDAO.findOrCreateCustomer(conn, name, phoneE164);
+                long customerId = guestCheckoutDAO.upsertCustomer(
+                        conn, name, phoneLocal03, phoneE164, emailNorm, whatsappNorm, cityNorm,
+                        marketingConsent, total);
 
                 CreatedOrder created = guestCheckoutDAO.insertOrder(
-                        conn, customerId, name, phoneE164, null, addr, cityNorm,
+                        conn, customerId, name, phoneE164, emailNorm, addr, cityNorm,
                         subtotal, shippingFee, discount, total, notesNorm);
 
                 for (int i = 0; i < lines.size(); i++) {
@@ -138,7 +161,6 @@ public class OrderService {
                 guestCheckoutDAO.insertStatusHistory(conn, created.orderId(), "PENDING",
                         "Guest COD order placed");
                 guestCheckoutDAO.insertCodPayment(conn, created.orderId(), total);
-                guestCheckoutDAO.bumpCustomerStats(conn, customerId, total);
 
                 conn.commit();
 
@@ -263,7 +285,7 @@ public class OrderService {
 
     /**
      * Admin order status change (VickyVirsa).
-     * Status values: PENDING, CONFIRMED, DISPATCHED, DELIVERED, CANCELLED, RETURNED.
+     * Status values: PENDING, CONFIRMED, PACKED, DISPATCHED, DELIVERED, CANCELLED, RETURNED.
      * customerNote is customer-visible (track API); internalNote is admin-only (history.comments).
      */
     public Map<String, Object> changeAdminOrderStatus(long orderId, String newStatusRaw,
@@ -278,7 +300,7 @@ public class OrderService {
         String newStatus = newStatusRaw.trim().toUpperCase();
         if (!ADMIN_TRANSITIONS.containsKey(newStatus)) {
             throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST,
-                    "Invalid status (allowed: PENDING, CONFIRMED, DISPATCHED, DELIVERED, CANCELLED, RETURNED)");
+                    "Invalid status (allowed: PENDING, CONFIRMED, PACKED, DISPATCHED, DELIVERED, CANCELLED, RETURNED)");
         }
 
         String customer = blankToNull(customerNote);
