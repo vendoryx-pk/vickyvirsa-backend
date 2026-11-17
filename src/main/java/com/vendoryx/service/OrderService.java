@@ -76,7 +76,7 @@ public class OrderService {
 
         String whatsappNorm = null;
         if (whatsapp != null && !whatsapp.isBlank()) {
-            whatsappNorm = PhoneUtil.normalizePhoneLocal03(whatsapp);
+            whatsappNorm = PhoneUtil.normalizePhoneE164(whatsapp);
             if (whatsappNorm == null) {
                 throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST,
                         "Invalid whatsapp format (use 03XXXXXXXXX or +92XXXXXXXXXX)");

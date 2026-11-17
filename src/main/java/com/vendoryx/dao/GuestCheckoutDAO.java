@@ -113,7 +113,8 @@ public class GuestCheckoutDAO {
 
     /**
      * Upsert by phone inside the order transaction.
-     * Lookup accepts local {@code 03...} and legacy E.164; stores local {@code 03...}.
+     * Input accepts {@code 03...} and {@code +92...}; lookup matches both stored forms.
+     * New/updated rows store E.164 (constraint also allows local {@code 03...}).
      * Non-blank name/email/whatsapp/city overwrite; blank values keep existing.
      * {@code marketingConsent == null} leaves consent unchanged (insert defaults false).
      * Always bumps {@code total_orders}, {@code total_spent}, {@code last_order_at}.
@@ -123,12 +124,12 @@ public class GuestCheckoutDAO {
                                BigDecimal orderTotal) throws SQLException {
         Long existingId = findCustomerIdByPhone(conn, phoneLocal03, phoneE164);
         if (existingId != null) {
-            updateCustomerProfile(conn, existingId, fullName, phoneLocal03, email, whatsapp, city,
+            updateCustomerProfile(conn, existingId, fullName, phoneE164, email, whatsapp, city,
                     marketingConsent, orderTotal);
             return existingId;
         }
         try {
-            return insertCustomer(conn, fullName, phoneLocal03, email, whatsapp, city,
+            return insertCustomer(conn, fullName, phoneE164, email, whatsapp, city,
                     marketingConsent, orderTotal);
         } catch (SQLException e) {
             // Concurrent insert on same phone — lock existing row and update.
@@ -139,7 +140,7 @@ public class GuestCheckoutDAO {
             if (racedId == null) {
                 throw e;
             }
-            updateCustomerProfile(conn, racedId, fullName, phoneLocal03, email, whatsapp, city,
+            updateCustomerProfile(conn, racedId, fullName, phoneE164, email, whatsapp, city,
                     marketingConsent, orderTotal);
             return racedId;
         }
@@ -155,9 +156,9 @@ public class GuestCheckoutDAO {
                 FOR UPDATE
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, phoneLocal03);
-            ps.setString(2, phoneE164);
-            ps.setString(3, phoneLocal03);
+            ps.setString(1, phoneE164);
+            ps.setString(2, phoneLocal03);
+            ps.setString(3, phoneE164);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return null;
@@ -168,7 +169,7 @@ public class GuestCheckoutDAO {
     }
 
     private void updateCustomerProfile(Connection conn, long customerId, String fullName,
-                                       String phoneLocal03, String email, String whatsapp, String city,
+                                       String phoneE164, String email, String whatsapp, String city,
                                        Boolean marketingConsent, BigDecimal orderTotal) throws SQLException {
         String sql = """
                 UPDATE customers SET
@@ -198,7 +199,7 @@ public class GuestCheckoutDAO {
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             int i = 1;
-            ps.setString(i++, phoneLocal03);
+            ps.setString(i++, phoneE164);
             i = bindNullableTextThrice(ps, i, fullName);
             i = bindNullableTextThrice(ps, i, email);
             i = bindNullableTextThrice(ps, i, whatsapp);
@@ -214,7 +215,7 @@ public class GuestCheckoutDAO {
         }
     }
 
-    private long insertCustomer(Connection conn, String fullName, String phoneLocal03,
+    private long insertCustomer(Connection conn, String fullName, String phoneE164,
                                 String email, String whatsapp, String city, Boolean marketingConsent,
                                 BigDecimal orderTotal) throws SQLException {
         String sql = """
@@ -226,7 +227,7 @@ public class GuestCheckoutDAO {
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, fullName);
-            ps.setString(2, phoneLocal03);
+            ps.setString(2, phoneE164);
             setNullableString(ps, 3, email);
             setNullableString(ps, 4, whatsapp);
             setNullableString(ps, 5, city);

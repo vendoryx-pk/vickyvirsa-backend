@@ -2,7 +2,8 @@ package com.vendoryx.util;
 
 /**
  * Pakistan phone normalization used by guest checkout and order tracking.
- * Orders / track use E.164; customers table stores local {@code 03XXXXXXXXX}.
+ * Input: {@code 03XXXXXXXXX} or {@code +92...} (also 3... / 92...).
+ * Customers check allows both local and E.164; new rows prefer E.164 for uniqueness.
  */
 public final class PhoneUtil {
 

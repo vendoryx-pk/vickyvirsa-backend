@@ -86,8 +86,7 @@ public class GuestOrderServlet extends HttpServlet {
             JsonUtil.writeError(response, HttpServletResponse.SC_BAD_REQUEST, "Invalid JSON body");
         } catch (SQLException e) {
             e.printStackTrace();
-            JsonUtil.writeError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
-                    "Database error: " + e.getMessage());
+            JsonUtil.writeError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Database error");
         }
     }
 }
