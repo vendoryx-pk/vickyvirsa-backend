@@ -246,6 +246,13 @@ public class AdminProductServlet extends HttpServlet {
         if (categoryId == null) {
             categoryId = JsonUtil.integer(body, "category_id");
         }
+        if (categoryId == null) {
+            // subcategoryId / subcategory_id also assign products.category_id
+            categoryId = JsonUtil.integer(body, "subcategoryId");
+        }
+        if (categoryId == null) {
+            categoryId = JsonUtil.integer(body, "subcategory_id");
+        }
         if (categoryId != null) {
             fields.put("categoryId", categoryId);
         }

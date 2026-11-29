@@ -56,7 +56,7 @@ public class AdminOrderDAO {
 
         String dataSql = """
                 SELECT o.order_id, o.order_number, o.customer_id, o.ship_name, o.ship_phone, o.ship_city,
-                       o.subtotal, o.shipping_fee, o.discount_amount, o.total_amount,
+                       o.subtotal, o.shipping_fee, o.delivery_charge, o.discount_amount, o.total_amount,
                        o.payment_method, o.payment_status, o.order_status,
                        o.courier_name, o.tracking_number, o.created_at, o.updated_at
                 FROM orders o
@@ -122,7 +122,7 @@ public class AdminOrderDAO {
                        NULLIF(TRIM(o.ship_email), '') AS email,
                        COALESCE(NULLIF(TRIM(o.ship_address), ''), o.customer_address) AS address,
                        COALESCE(NULLIF(TRIM(o.ship_city), ''), o.customer_city) AS city,
-                       o.subtotal, o.shipping_fee, o.total_amount,
+                       o.subtotal, o.shipping_fee, o.delivery_charge, o.total_amount,
                        o.payment_method, o.order_status, o.created_at,
                        o.customer_notes, o.admin_notes
                 FROM orders o
@@ -145,9 +145,14 @@ public class AdminOrderDAO {
                     m.put("email", rs.getString("email"));
                     m.put("address", rs.getString("address"));
                     m.put("city", rs.getString("city"));
-                    m.put("subtotal", rs.getBigDecimal("subtotal"));
+                    BigDecimal subtotal = rs.getBigDecimal("subtotal");
+                    BigDecimal deliveryCharge = rs.getBigDecimal("delivery_charge");
+                    BigDecimal codAmount = rs.getBigDecimal("total_amount");
+                    m.put("subtotal", subtotal);
+                    m.put("deliveryCharge", deliveryCharge);
                     m.put("shippingFee", rs.getBigDecimal("shipping_fee"));
-                    m.put("total", rs.getBigDecimal("total_amount"));
+                    m.put("codAmount", codAmount);
+                    m.put("total", codAmount);
                     m.put("paymentMethod", rs.getString("payment_method"));
                     m.put("status", rs.getString("order_status"));
                     m.put("createdAt", ts(rs.getTimestamp("created_at")));
@@ -201,7 +206,7 @@ public class AdminOrderDAO {
                        COALESCE(NULLIF(TRIM(o.ship_phone), ''), o.customer_phone) AS phone,
                        COALESCE(NULLIF(TRIM(o.ship_address), ''), o.customer_address) AS address,
                        COALESCE(NULLIF(TRIM(o.ship_city), ''), o.customer_city) AS city,
-                       o.total_amount, o.customer_notes
+                       o.subtotal, o.delivery_charge, o.total_amount, o.customer_notes
                 FROM orders o
                 """ + where + " ORDER BY o.created_at ASC, o.order_id ASC";
 
@@ -229,6 +234,8 @@ public class AdminOrderDAO {
                     m.put("phone", rs.getString("phone"));
                     m.put("address", rs.getString("address"));
                     m.put("city", rs.getString("city"));
+                    m.put("subtotal", rs.getBigDecimal("subtotal"));
+                    m.put("deliveryCharge", rs.getBigDecimal("delivery_charge"));
                     m.put("codAmount", rs.getBigDecimal("total_amount"));
                     // customer_notes intentionally omitted from courier slips
                     m.put("items", new ArrayList<Map<String, Object>>());
@@ -467,7 +474,7 @@ public class AdminOrderDAO {
                 SELECT o.order_id, o.order_number, o.customer_id,
                        o.ship_name, o.ship_phone, o.ship_email, o.ship_address, o.ship_city,
                        o.ship_province, o.ship_postal_code,
-                       o.subtotal, o.shipping_fee, o.discount_amount, o.total_amount,
+                       o.subtotal, o.shipping_fee, o.delivery_charge, o.discount_amount, o.total_amount,
                        o.payment_method, o.payment_status, o.order_status,
                        o.courier_name, o.tracking_number, o.customer_notes, o.admin_notes,
                        o.cancel_reason, o.confirmed_at, o.dispatched_at, o.delivered_at, o.cancelled_at,
@@ -601,10 +608,15 @@ public class AdminOrderDAO {
         m.put("shipName", rs.getString("ship_name"));
         m.put("shipPhone", rs.getString("ship_phone"));
         m.put("shipCity", rs.getString("ship_city"));
-        m.put("subtotal", rs.getBigDecimal("subtotal"));
+        BigDecimal subtotal = rs.getBigDecimal("subtotal");
+        BigDecimal deliveryCharge = rs.getBigDecimal("delivery_charge");
+        BigDecimal totalAmount = rs.getBigDecimal("total_amount");
+        m.put("subtotal", subtotal);
+        m.put("deliveryCharge", deliveryCharge);
         m.put("shippingFee", rs.getBigDecimal("shipping_fee"));
         m.put("discountAmount", rs.getBigDecimal("discount_amount"));
-        m.put("totalAmount", rs.getBigDecimal("total_amount"));
+        m.put("codAmount", totalAmount);
+        m.put("totalAmount", totalAmount);
         m.put("paymentMethod", rs.getString("payment_method"));
         m.put("paymentStatus", rs.getString("payment_status"));
         m.put("orderStatus", rs.getString("order_status"));

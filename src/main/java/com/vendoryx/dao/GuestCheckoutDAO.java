@@ -28,7 +28,7 @@ public class GuestCheckoutDAO {
 
     public record CreatedOrder(long orderId, String orderNumber, BigDecimal totalAmount,
                                String orderStatus, String paymentMethod, String paymentStatus,
-                               BigDecimal subtotal, BigDecimal shippingFee) {}
+                               BigDecimal subtotal, BigDecimal deliveryCharge) {}
 
     /** Cheapest active variant for product; locks row. Null if product/variant missing. */
     public CheckoutVariant lockCheapestActiveVariant(Connection conn, long productId) throws SQLException {
@@ -267,24 +267,24 @@ public class GuestCheckoutDAO {
 
     public CreatedOrder insertOrder(Connection conn, long customerId, String shipName, String shipPhone,
                                     String shipEmail, String shipAddress, String shipCity,
-                                    BigDecimal subtotal, BigDecimal shippingFee, BigDecimal discount,
+                                    BigDecimal subtotal, BigDecimal deliveryCharge, BigDecimal discount,
                                     BigDecimal totalAmount, String customerNotes) throws SQLException {
         String sql = """
                 INSERT INTO orders (
                     customer_id,
                     ship_name, ship_phone, ship_email, ship_address, ship_city,
-                    subtotal, shipping_fee, discount_amount, total_amount,
+                    subtotal, shipping_fee, delivery_charge, discount_amount, total_amount,
                     payment_method, payment_status, order_status, customer_notes,
                     customer_name, customer_phone, customer_address, customer_city
                 ) VALUES (
                     ?,
                     ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?,
                     'COD', 'UNPAID', 'PENDING', ?,
                     ?, ?, ?, ?
                 )
                 RETURNING order_id, order_number, total_amount, order_status, payment_method, payment_status,
-                          subtotal, shipping_fee
+                          subtotal, delivery_charge
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             int i = 1;
@@ -299,7 +299,9 @@ public class GuestCheckoutDAO {
             ps.setString(i++, shipAddress);
             ps.setString(i++, shipCity);
             ps.setBigDecimal(i++, subtotal);
-            ps.setBigDecimal(i++, shippingFee);
+            // Keep shipping_fee in sync for older readers / reports.
+            ps.setBigDecimal(i++, deliveryCharge);
+            ps.setBigDecimal(i++, deliveryCharge);
             ps.setBigDecimal(i++, discount);
             ps.setBigDecimal(i++, totalAmount);
             ps.setString(i++, customerNotes);
@@ -319,7 +321,7 @@ public class GuestCheckoutDAO {
                         rs.getString("payment_method"),
                         rs.getString("payment_status"),
                         rs.getBigDecimal("subtotal"),
-                        rs.getBigDecimal("shipping_fee")
+                        rs.getBigDecimal("delivery_charge")
                 );
             }
         }
@@ -378,7 +380,9 @@ public class GuestCheckoutDAO {
         data.put("orderId", order.orderId());
         data.put("orderNumber", order.orderNumber());
         data.put("subtotal", order.subtotal());
-        data.put("shippingFee", order.shippingFee());
+        data.put("deliveryCharge", order.deliveryCharge());
+        data.put("shippingFee", order.deliveryCharge()); // legacy alias
+        data.put("codAmount", order.totalAmount());
         data.put("total", order.totalAmount());
         data.put("status", order.orderStatus());
         data.put("paymentMethod", order.paymentMethod());

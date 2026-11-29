@@ -165,7 +165,7 @@ public class OwnerOrderAlertService {
         }
         sb.append('\n');
         sb.append("Subtotal: Rs ").append(formatMoney(order.subtotal())).append('\n');
-        sb.append("Shipping: Rs ").append(formatMoney(order.shippingFee())).append('\n');
+        sb.append("Delivery: Rs ").append(formatMoney(order.deliveryCharge())).append('\n');
         sb.append("Total: Rs ").append(formatMoney(order.totalAmount())).append('\n');
         sb.append("Payment: COD\n");
         if (adminUrl != null && !adminUrl.isBlank()) {
@@ -208,7 +208,7 @@ public class OwnerOrderAlertService {
                   </table>
                   <p>
                     Subtotal: <strong>Rs %s</strong><br/>
-                    Shipping: <strong>Rs %s</strong><br/>
+                    Delivery: <strong>Rs %s</strong><br/>
                     Total: <strong>Rs %s</strong><br/>
                     Payment: <strong>COD</strong>
                   </p>
@@ -222,7 +222,7 @@ public class OwnerOrderAlertService {
                 esc(address),
                 items,
                 esc(formatMoney(order.subtotal())),
-                esc(formatMoney(order.shippingFee())),
+                esc(formatMoney(order.deliveryCharge())),
                 esc(formatMoney(order.totalAmount())),
                 adminLink
         );

@@ -1,0 +1,21 @@
+[Unit]
+Description=VickyVirsa backend (embedded Tomcat JAR)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/opt/vickyvirsa/backend
+EnvironmentFile=/etc/vickyvirsa/backend.env
+ExecStart=/usr/bin/java -Xmx512m -XX:+UseSerialGC -jar /opt/vickyvirsa/backend/vendoryx-backend.jar
+Restart=on-failure
+RestartSec=5
+SuccessExitStatus=143
+
+# Hardening (safe defaults)
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

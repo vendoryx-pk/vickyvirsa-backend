@@ -11,7 +11,10 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.sql.SQLException;
 
-/** GET /api/categories — active categories for any logged-in user. */
+/**
+ * Public GET {@code /api/categories} — active tree only.
+ * Fields: id, name, slug, parentId, sortOrder, subcategories[].
+ */
 public class CategoryCatalogServlet extends HttpServlet {
 
     private final CategoryDAO categoryDAO = new CategoryDAO();
@@ -27,7 +30,7 @@ public class CategoryCatalogServlet extends HttpServlet {
             throws ServletException, IOException {
         CorsUtil.apply(request, response);
         try {
-            JsonUtil.writeSuccess(response, "Categories loaded", categoryDAO.listActive());
+            JsonUtil.writeSuccess(response, "Categories loaded", categoryDAO.listActiveTree());
         } catch (SQLException e) {
             e.printStackTrace();
             JsonUtil.writeError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,

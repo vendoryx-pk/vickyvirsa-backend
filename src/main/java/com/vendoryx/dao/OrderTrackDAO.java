@@ -2,6 +2,7 @@ package com.vendoryx.dao;
 
 import com.vendoryx.config.DBConnection;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -26,7 +27,7 @@ public class OrderTrackDAO {
         }
         String sql = """
                 SELECT o.order_id, o.order_number, o.order_status, o.payment_status,
-                       o.created_at, o.total_amount, o.ship_city
+                       o.created_at, o.subtotal, o.delivery_charge, o.total_amount, o.ship_city
                 FROM orders o
                 WHERE LOWER(o.order_number) = LOWER(?)
                   AND (o.customer_phone = ? OR o.ship_phone = ?)
@@ -42,12 +43,16 @@ public class OrderTrackDAO {
                     return null;
                 }
                 long orderId = rs.getLong("order_id");
+                BigDecimal codAmount = rs.getBigDecimal("total_amount");
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("orderNumber", rs.getString("order_number"));
                 out.put("status", rs.getString("order_status"));
                 out.put("paymentStatus", rs.getString("payment_status"));
                 out.put("createdAt", ts(rs.getTimestamp("created_at")));
-                out.put("total", rs.getBigDecimal("total_amount"));
+                out.put("subtotal", rs.getBigDecimal("subtotal"));
+                out.put("deliveryCharge", rs.getBigDecimal("delivery_charge"));
+                out.put("codAmount", codAmount);
+                out.put("total", codAmount);
                 out.put("shippingCity", rs.getString("ship_city"));
                 out.put("items", loadItems(conn, orderId));
                 out.put("statusHistory", loadHistory(conn, orderId));

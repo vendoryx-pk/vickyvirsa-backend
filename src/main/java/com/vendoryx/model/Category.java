@@ -1,5 +1,11 @@
 package com.vendoryx.model;
 
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 2-level category: {@code parentId == null} → top-level; else subcategory of that parent.
+ */
 public class Category {
     private int categoryId;
     private String categoryName;
@@ -8,6 +14,9 @@ public class Category {
     private String imageUrl;
     private int sortOrder;
     private boolean active;
+    private Integer parentId;
+    private Integer productCount;
+    private List<Category> subcategories;
 
     public Category() {}
 
@@ -74,5 +83,36 @@ public class Category {
 
     public void setIsActive(boolean isActive) {
         this.active = isActive;
+    }
+
+    public Integer getParentId() {
+        return parentId;
+    }
+
+    public void setParentId(Integer parentId) {
+        this.parentId = parentId;
+    }
+
+    public Integer getProductCount() {
+        return productCount;
+    }
+
+    public void setProductCount(Integer productCount) {
+        this.productCount = productCount;
+    }
+
+    public List<Category> getSubcategories() {
+        return subcategories;
+    }
+
+    public void setSubcategories(List<Category> subcategories) {
+        this.subcategories = subcategories;
+    }
+
+    public void addSubcategory(Category child) {
+        if (subcategories == null) {
+            subcategories = new ArrayList<>();
+        }
+        subcategories.add(child);
     }
 }

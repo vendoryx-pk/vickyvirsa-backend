@@ -27,30 +27,190 @@ public class ProductDAO {
             SELECT p.product_id, p.slug, p.product_name, p.short_description, p.description,
                    p.brand, p.specs::text AS specs_json, p.is_active, p.is_featured, p.sort_order,
                    p.meta_title, p.meta_description,
-                   p.category_id, c.slug AS category_slug, c.category_name
+                   p.category_id, c.slug AS category_slug, c.category_name, c.parent_id AS category_parent_id,
+                   parent.category_id AS parent_category_id,
+                   parent.slug AS parent_category_slug,
+                   parent.category_name AS parent_category_name
             FROM products p
             JOIN categories c ON p.category_id = c.category_id
+            LEFT JOIN categories parent ON c.parent_id = parent.category_id
             """;
 
-    /** Active products for public storefront (no N+1). */
+    /** Active products for public storefront (no filters). */
     public List<Map<String, Object>> listActivePublic() throws SQLException {
-        String sql = PRODUCT_SELECT + """
-                WHERE p.is_active = TRUE
-                ORDER BY p.sort_order ASC NULLS LAST, p.product_id ASC
-                """;
+        Map<String, Object> page = listActivePublicCatalog(
+                null, null, null, null, null, null, null, 1, 500);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) page.get("items");
+        return items != null ? items : List.of();
+    }
+
+    /**
+     * Public catalog with filters.
+     * {@code category} slug = top-level (includes its subcategories' products).
+     * {@code subcategory} slug = exact subcategory only.
+     * {@code sort}: newest | priceAsc | priceDesc | discount (default sort_order).
+     */
+    public Map<String, Object> listActivePublicCatalog(
+            String categorySlug,
+            String subcategorySlug,
+            BigDecimal minPrice,
+            BigDecimal maxPrice,
+            String sort,
+            Boolean inStock,
+            String q,
+            int page,
+            int size) throws SQLException {
+
+        // Only products under active categories (and active parent when subcategory).
+        StringBuilder where = new StringBuilder("""
+                 WHERE p.is_active = TRUE
+                   AND c.is_active = TRUE
+                   AND (c.parent_id IS NULL OR parent.is_active = TRUE)
+                """);
+        List<Object> params = new ArrayList<>();
+
+        if (subcategorySlug != null && !subcategorySlug.isBlank()) {
+            where.append(" AND c.parent_id IS NOT NULL AND LOWER(c.slug) = LOWER(?)");
+            params.add(subcategorySlug.trim());
+        } else if (categorySlug != null && !categorySlug.isBlank()) {
+            // Parent slug: direct products on parent + products in its active subcategories
+            where.append("""
+                     AND (
+                       (c.parent_id IS NULL AND LOWER(c.slug) = LOWER(?))
+                       OR (c.parent_id IS NOT NULL AND LOWER(parent.slug) = LOWER(?))
+                     )
+                    """);
+            String slug = categorySlug.trim();
+            params.add(slug);
+            params.add(slug);
+        }
+
+        if (q != null && !q.isBlank()) {
+            where.append("""
+                     AND (
+                       LOWER(p.product_name) LIKE ?
+                       OR LOWER(p.slug) LIKE ?
+                       OR LOWER(COALESCE(p.brand, '')) LIKE ?
+                       OR LOWER(COALESCE(p.short_description, '')) LIKE ?
+                     )
+                    """);
+            String like = "%" + q.trim().toLowerCase(Locale.ROOT) + "%";
+            params.add(like);
+            params.add(like);
+            params.add(like);
+            params.add(like);
+        }
+
+        if (minPrice != null) {
+            where.append("""
+                     AND EXISTS (
+                       SELECT 1 FROM product_variants v
+                       WHERE v.product_id = p.product_id AND v.is_active = TRUE AND v.price >= ?
+                     )
+                    """);
+            params.add(minPrice);
+        }
+        if (maxPrice != null) {
+            where.append("""
+                     AND EXISTS (
+                       SELECT 1 FROM product_variants v
+                       WHERE v.product_id = p.product_id AND v.is_active = TRUE AND v.price <= ?
+                     )
+                    """);
+            params.add(maxPrice);
+        }
+        if (Boolean.TRUE.equals(inStock)) {
+            where.append("""
+                     AND EXISTS (
+                       SELECT 1 FROM product_variants v
+                       WHERE v.product_id = p.product_id AND v.is_active = TRUE AND v.stock_quantity > 0
+                     )
+                    """);
+        } else if (Boolean.FALSE.equals(inStock)) {
+            where.append("""
+                     AND NOT EXISTS (
+                       SELECT 1 FROM product_variants v
+                       WHERE v.product_id = p.product_id AND v.is_active = TRUE AND v.stock_quantity > 0
+                     )
+                    """);
+        }
+
+        String orderBy = resolvePublicSort(sort);
+
+        String countSql = "SELECT COUNT(*) FROM products p"
+                + " JOIN categories c ON p.category_id = c.category_id"
+                + " LEFT JOIN categories parent ON c.parent_id = parent.category_id"
+                + where;
+        int total;
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(countSql)) {
+            bindAdminParams(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                total = rs.getInt(1);
+            }
+        }
+
+        String dataSql = PRODUCT_SELECT + where + orderBy + " LIMIT ? OFFSET ?";
         List<Map<String, Object>> products = new ArrayList<>();
         List<Long> ids = new ArrayList<>();
         try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                Map<String, Object> row = mapProductRow(rs);
-                products.add(row);
-                ids.add((Long) row.get("productId"));
+             PreparedStatement ps = conn.prepareStatement(dataSql)) {
+            bindAdminParams(ps, params);
+            ps.setInt(params.size() + 1, size);
+            ps.setInt(params.size() + 2, (page - 1) * size);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> row = mapProductRow(rs);
+                    products.add(row);
+                    ids.add((Long) row.get("productId"));
+                }
             }
         }
         attachVariantsAndImages(products, ids);
-        return products;
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("items", products);
+        result.put("page", page);
+        result.put("size", size);
+        result.put("total", total);
+        return result;
+    }
+
+    private static String resolvePublicSort(String sort) {
+        if (sort == null || sort.isBlank()) {
+            return " ORDER BY p.sort_order ASC NULLS LAST, p.product_id ASC";
+        }
+        return switch (sort.trim()) {
+            case "newest" -> " ORDER BY p.product_id DESC";
+            case "priceAsc" -> """
+                     ORDER BY (
+                       SELECT MIN(v.price) FROM product_variants v
+                       WHERE v.product_id = p.product_id AND v.is_active = TRUE
+                     ) ASC NULLS LAST, p.product_id ASC
+                    """;
+            case "priceDesc" -> """
+                     ORDER BY (
+                       SELECT MIN(v.price) FROM product_variants v
+                       WHERE v.product_id = p.product_id AND v.is_active = TRUE
+                     ) DESC NULLS LAST, p.product_id ASC
+                    """;
+            case "discount" -> """
+                     ORDER BY (
+                       SELECT COALESCE(MAX(
+                         CASE
+                           WHEN v.compare_at_price IS NOT NULL AND v.compare_at_price > v.price
+                             THEN (v.compare_at_price - v.price) / v.compare_at_price
+                           ELSE 0
+                         END
+                       ), 0)
+                       FROM product_variants v
+                       WHERE v.product_id = p.product_id AND v.is_active = TRUE
+                     ) DESC, p.product_id ASC
+                    """;
+            default -> " ORDER BY p.sort_order ASC NULLS LAST, p.product_id ASC";
+        };
     }
 
     /** One active product; null if missing/inactive. */
@@ -87,11 +247,33 @@ public class ProductDAO {
         m.put("isActive", rs.getBoolean("is_active"));
         m.put("sortOrder", rs.getInt("sort_order"));
 
+        int assignedId = rs.getInt("category_id");
+        int categoryParentId = rs.getInt("category_parent_id");
+        boolean assignedIsSub = !rs.wasNull();
+
         Map<String, Object> category = new LinkedHashMap<>();
-        category.put("categoryId", rs.getInt("category_id"));
-        category.put("slug", rs.getString("category_slug"));
-        category.put("categoryName", rs.getString("category_name"));
+        Map<String, Object> subcategory = null;
+        if (assignedIsSub) {
+            int parentCatId = rs.getInt("parent_category_id");
+            category.put("categoryId", parentCatId);
+            category.put("slug", rs.getString("parent_category_slug"));
+            category.put("categoryName", rs.getString("parent_category_name"));
+            category.put("parentId", null);
+            subcategory = new LinkedHashMap<>();
+            subcategory.put("categoryId", assignedId);
+            subcategory.put("slug", rs.getString("category_slug"));
+            subcategory.put("categoryName", rs.getString("category_name"));
+            subcategory.put("parentId", categoryParentId);
+        } else {
+            category.put("categoryId", assignedId);
+            category.put("slug", rs.getString("category_slug"));
+            category.put("categoryName", rs.getString("category_name"));
+            category.put("parentId", null);
+        }
         m.put("category", category);
+        m.put("subcategory", subcategory);
+        m.put("categoryId", assignedId);
+        m.put("parentId", assignedIsSub ? categoryParentId : null);
 
         m.put("price", null);
         m.put("compareAtPrice", null);
@@ -297,7 +479,14 @@ public class ProductDAO {
             where.append(activeFilter ? " AND p.is_active = TRUE" : " AND p.is_active = FALSE");
         }
         if (categoryId != null) {
-            where.append(" AND p.category_id = ?");
+            // Parent category → include its subcategories' products too
+            where.append("""
+                     AND (
+                       p.category_id = ?
+                       OR p.category_id IN (SELECT category_id FROM categories WHERE parent_id = ?)
+                     )
+                    """);
+            params.add(categoryId);
             params.add(categoryId);
         }
         if (q != null && !q.isBlank()) {
@@ -528,7 +717,9 @@ public class ProductDAO {
         }
         Integer categoryId = intVal(fields.get("categoryId"));
         if (categoryId == null || categoryId <= 0) {
-            throw new IllegalArgumentException("categoryId is required");
+            categoryId = new CategoryDAO().requireUncategorizedId();
+        } else {
+            new CategoryDAO().assertAssignable(categoryId);
         }
 
         List<Map<String, Object>> variants = castMapList(fields.get("variants"));
@@ -615,7 +806,9 @@ public class ProductDAO {
                 ? intVal(fields.get("categoryId"))
                 : categoryIdFrom(existing);
         if (categoryId == null || categoryId <= 0) {
-            throw new IllegalArgumentException("categoryId is required");
+            categoryId = new CategoryDAO().requireUncategorizedId();
+        } else if (fields.containsKey("categoryId")) {
+            new CategoryDAO().assertAssignable(categoryId);
         }
 
         String slug;
@@ -737,13 +930,18 @@ public class ProductDAO {
     }
 
     public Map<String, Object> getVariantById(long variantId) throws SQLException {
+        try (Connection conn = DBConnection.getConnection()) {
+            return getVariantById(conn, variantId);
+        }
+    }
+
+    public Map<String, Object> getVariantById(Connection conn, long variantId) throws SQLException {
         String sql = """
                 SELECT variant_id, product_id, sku, variant_name, attributes::text AS attributes_json,
                        price, compare_at_price, stock_quantity, low_stock_threshold, is_active, sort_order
                 FROM product_variants WHERE variant_id = ?
                 """;
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, variantId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -765,7 +963,7 @@ public class ProductDAO {
         validateVariantFields(fields, null, true);
         try (Connection conn = DBConnection.getConnection()) {
             long variantId = insertVariant(conn, productId, fields);
-            return getVariantById(variantId);
+            return getVariantById(conn, variantId);
         }
     }
 
@@ -800,12 +998,17 @@ public class ProductDAO {
     }
 
     public Map<String, Object> getImageById(long imageId) throws SQLException {
+        try (Connection conn = DBConnection.getConnection()) {
+            return getImageById(conn, imageId);
+        }
+    }
+
+    public Map<String, Object> getImageById(Connection conn, long imageId) throws SQLException {
         String sql = """
                 SELECT image_id, product_id, variant_id, image_url, alt_text, sort_order, is_primary
                 FROM product_images WHERE image_id = ?
                 """;
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, imageId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -830,7 +1033,8 @@ public class ProductDAO {
             try {
                 long imageId = insertImage(conn, productId, fields);
                 conn.commit();
-                return getImageById(imageId);
+                // Reuse same connection — nested getConnection() exhausts the pool under parallel uploads.
+                return getImageById(conn, imageId);
             } catch (SQLException | RuntimeException e) {
                 conn.rollback();
                 throw e;

@@ -24,6 +24,8 @@ Run `sql/guest_checkout_columns.sql` before using `POST /api/orders/guest`.
 Run `sql/customers_profile_columns.sql` for customer whatsapp/city/marketing_consent (guest upsert + admin CRM).
 Run `sql/customers_phone_allow_local_and_e164.sql` so `customers.phone` accepts `03XXXXXXXXX` and `+92...`.
 Run `sql/orders_status_add_packed.sql` if status `PACKED` hits `orders_order_status_check` (app flow: CONFIRMED → PACKED → DISPATCHED).
+Run `sql/delivery_settings.sql` for flat delivery settings + `orders.delivery_charge` (public `GET /api/delivery-info`, OWNER `GET/PUT /api/admin/settings/delivery`).
+Run `sql/categories_two_level.sql` for `categories.parent_id`, Uncategorized seed, and orphan-product reassignment (public `GET /api/categories` tree).
 | `VENDORYX_WEBAPP_DIR` | auto | Override webapp path (container: `/app/webapp`) |
 | `VENDORYX_CLASSES_DIR` | auto | Override classes path (container: `/app/classes`) |
 
@@ -68,3 +70,8 @@ Matching request `Origin` is echoed in `Access-Control-Allow-Origin` (never `*`)
 mvn clean package -DskipTests
 java -Xmx320m -XX:+UseSerialGC -jar target/vendoryx-backend.jar
 ```
+
+## VPS (app on VPS + Neon DB)
+
+See **[deploy/VPS_DEPLOY.md](deploy/VPS_DEPLOY.md)** — systemd unit, env example, nginx, migrations checklist.
+Purani VPS Postgres drop ke baad `DB_URL` Neon pe point karo (`sslmode=require`).

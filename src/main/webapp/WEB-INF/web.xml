@@ -46,6 +46,15 @@
     </servlet-mapping>
 
     <servlet>
+        <servlet-name>CategoryCatalogServlet</servlet-name>
+        <servlet-class>com.vendoryx.servlet.CategoryCatalogServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>CategoryCatalogServlet</servlet-name>
+        <url-pattern>/api/categories</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
         <servlet-name>ProductPublicServlet</servlet-name>
         <servlet-class>com.vendoryx.servlet.ProductPublicServlet</servlet-class>
     </servlet>
@@ -56,6 +65,24 @@
     <servlet-mapping>
         <servlet-name>ProductPublicServlet</servlet-name>
         <url-pattern>/api/products/*</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>DeliveryInfoServlet</servlet-name>
+        <servlet-class>com.vendoryx.servlet.DeliveryInfoServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>DeliveryInfoServlet</servlet-name>
+        <url-pattern>/api/delivery-info</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>AdminDeliverySettingsServlet</servlet-name>
+        <servlet-class>com.vendoryx.servlet.AdminDeliverySettingsServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>AdminDeliverySettingsServlet</servlet-name>
+        <url-pattern>/api/admin/settings/delivery</url-pattern>
     </servlet-mapping>
 
     <servlet>

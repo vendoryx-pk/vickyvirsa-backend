@@ -86,7 +86,9 @@ public class AuthFilter implements Filter {
             return true;
         }
         if ("GET".equalsIgnoreCase(method)) {
-            if ("/api/products".equals(path)) {
+            if ("/api/products".equals(path)
+                    || "/api/delivery-info".equals(path)
+                    || "/api/categories".equals(path)) {
                 return true;
             }
             if (path.startsWith("/api/products/")) {

@@ -2,10 +2,11 @@ package com.vendoryx.service;
 
 import com.vendoryx.config.DBConnection;
 import com.vendoryx.dao.AdminOrderDAO;
+import com.vendoryx.dao.DeliverySettingsDAO;
+import com.vendoryx.dao.DeliverySettingsDAO.DeliverySettings;
 import com.vendoryx.dao.GuestCheckoutDAO;
 import com.vendoryx.dao.GuestCheckoutDAO.CheckoutVariant;
 import com.vendoryx.dao.GuestCheckoutDAO.CreatedOrder;
-import com.vendoryx.dao.GuestCheckoutDAO.ShippingQuote;
 import com.vendoryx.dao.OrderDAO;
 import com.vendoryx.dao.ProductDAO;
 import com.vendoryx.model.Order;
@@ -42,6 +43,7 @@ public class OrderService {
     private final ProductDAO productDAO = new ProductDAO();
     private final GuestCheckoutDAO guestCheckoutDAO = new GuestCheckoutDAO();
     private final AdminOrderDAO adminOrderDAO = new AdminOrderDAO();
+    private final DeliverySettingsDAO deliverySettingsDAO = new DeliverySettingsDAO();
 
     /**
      * Guest B2C COD checkout against VickyVirsa Neon schema.
@@ -128,17 +130,11 @@ public class OrderService {
                 }
                 subtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
 
-                ShippingQuote shipping = guestCheckoutDAO.resolveShipping(conn, cityNorm);
-                if (shipping == null) {
-                    throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST,
-                            "Shipping not available for city: " + cityNorm);
-                }
-                BigDecimal shippingFee = shipping.fee().setScale(2, RoundingMode.HALF_UP);
-                if (shipping.freeOver() != null && subtotal.compareTo(shipping.freeOver()) >= 0) {
-                    shippingFee = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-                }
+                // Server-side delivery charge from delivery_settings (ignore any client fee).
+                DeliverySettings deliverySettings = deliverySettingsDAO.get(conn);
+                BigDecimal deliveryCharge = DeliverySettingsDAO.calculateCharge(deliverySettings, subtotal);
                 BigDecimal discount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-                BigDecimal total = subtotal.add(shippingFee).subtract(discount)
+                BigDecimal total = subtotal.add(deliveryCharge).subtract(discount)
                         .setScale(2, RoundingMode.HALF_UP);
 
                 long customerId = guestCheckoutDAO.upsertCustomer(
@@ -147,8 +143,7 @@ public class OrderService {
 
                 CreatedOrder created = guestCheckoutDAO.insertOrder(
                         conn, customerId, name, phoneE164, emailNorm, addr, cityNorm,
-                        subtotal, shippingFee, discount, total, notesNorm);
-
+                        subtotal, deliveryCharge, discount, total, notesNorm);
                 for (int i = 0; i < lines.size(); i++) {
                     CheckoutVariant variant = lines.get(i);
                     int qty = quantities.get(i);
