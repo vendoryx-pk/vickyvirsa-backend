@@ -14,9 +14,15 @@ sql/orders_status_add_packed.sql
 sql/order_status_history_customer_note.sql
 sql/delivery_settings.sql
 sql/categories_two_level.sql
+sql/products_free_delivery.sql
+sql/social_proof_indexes.sql
 ```
 
 Pehle se chal chuki files skip / IF NOT EXISTS safe hain mostly.
+
+**Naye features (zaroori agar pehle nahi chalaye):**
+- `products_free_delivery.sql` → `products.free_delivery` (per-product free delivery)
+- `social_proof_indexes.sql` → sold-this-week / viewing stats indexes
 
 ## 1) Local machine — build JAR
 

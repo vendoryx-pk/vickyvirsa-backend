@@ -19,6 +19,8 @@ import java.util.Set;
  */
 public final class CorsUtil {
 
+    private static final String SITE_PROD = "https://vickyvirsa.com";
+    private static final String SITE_WWW = "https://www.vickyvirsa.com";
     private static final String PAGES_PROD = "https://vickyvirsa-frontend.pages.dev";
     private static final String PAGES_SUFFIX = ".vickyvirsa-frontend.pages.dev";
 
@@ -55,8 +57,10 @@ public final class CorsUtil {
 
     private static List<String> parseAllowedOrigins() {
         Set<String> set = new LinkedHashSet<>();
-        // Built-in defaults — always present even if env forgets Pages
+        // Built-in defaults — live site + Pages even if env forgets them
         set.add("http://localhost:4200");
+        set.add(SITE_PROD);
+        set.add(SITE_WWW);
         set.add(PAGES_PROD);
 
         String raw = Env.corsAllowedOriginsRaw();

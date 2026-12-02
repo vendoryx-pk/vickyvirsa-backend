@@ -26,6 +26,8 @@ Run `sql/customers_phone_allow_local_and_e164.sql` so `customers.phone` accepts 
 Run `sql/orders_status_add_packed.sql` if status `PACKED` hits `orders_order_status_check` (app flow: CONFIRMED → PACKED → DISPATCHED).
 Run `sql/delivery_settings.sql` for flat delivery settings + `orders.delivery_charge` (public `GET /api/delivery-info`, OWNER `GET/PUT /api/admin/settings/delivery`).
 Run `sql/categories_two_level.sql` for `categories.parent_id`, Uncategorized seed, and orphan-product reassignment (public `GET /api/categories` tree).
+Run `sql/products_free_delivery.sql` for per-product `free_delivery` (cart free when all lines qualify).
+Run `sql/social_proof_indexes.sql` for product-detail social-proof query indexes.
 | `VENDORYX_WEBAPP_DIR` | auto | Override webapp path (container: `/app/webapp`) |
 | `VENDORYX_CLASSES_DIR` | auto | Override classes path (container: `/app/classes`) |
 
