@@ -92,14 +92,46 @@ public class AuthFilter implements Filter {
                 return true;
             }
             if (path.startsWith("/api/products/")) {
-                String rest = path.substring("/api/products/".length());
-                return !rest.isEmpty() && rest.indexOf('/') < 0;
+                return isPublicProductGet(path.substring("/api/products/".length()));
             }
         }
         if ("POST".equalsIgnoreCase(method)) {
-            return "/api/orders/guest".equals(path) || "/api/orders/track".equals(path);
+            if ("/api/orders/guest".equals(path)
+                    || "/api/orders/track".equals(path)
+                    || "/api/delivery-info".equals(path)) {
+                return true;
+            }
+            // Live-viewing heartbeat: POST /api/products/{id}/viewing
+            if (path.startsWith("/api/products/")) {
+                return isPublicProductViewingPost(path.substring("/api/products/".length()));
+            }
         }
         return false;
+    }
+
+    /** GET /api/products/{id} or GET /api/products/{id}/social-proof */
+    private static boolean isPublicProductGet(String rest) {
+        if (rest == null || rest.isEmpty()) {
+            return false;
+        }
+        String[] parts = rest.split("/");
+        if (parts.length == 1) {
+            return !parts[0].isEmpty();
+        }
+        return parts.length == 2
+                && !parts[0].isEmpty()
+                && "social-proof".equalsIgnoreCase(parts[1]);
+    }
+
+    /** POST /api/products/{id}/viewing */
+    private static boolean isPublicProductViewingPost(String rest) {
+        if (rest == null || rest.isEmpty()) {
+            return false;
+        }
+        String[] parts = rest.split("/");
+        return parts.length == 2
+                && !parts[0].isEmpty()
+                && "viewing".equalsIgnoreCase(parts[1]);
     }
 
     private void writeJson(HttpServletResponse resp, int status, String message) throws IOException {

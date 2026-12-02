@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -25,8 +26,8 @@ public class ProductDAO {
 
     private static final String PRODUCT_SELECT = """
             SELECT p.product_id, p.slug, p.product_name, p.short_description, p.description,
-                   p.brand, p.specs::text AS specs_json, p.is_active, p.is_featured, p.sort_order,
-                   p.meta_title, p.meta_description,
+                   p.brand, p.specs::text AS specs_json, p.is_active, p.is_featured, p.free_delivery,
+                   p.sort_order, p.meta_title, p.meta_description,
                    p.category_id, c.slug AS category_slug, c.category_name, c.parent_id AS category_parent_id,
                    parent.category_id AS parent_category_id,
                    parent.slug AS parent_category_slug,
@@ -39,7 +40,7 @@ public class ProductDAO {
     /** Active products for public storefront (no filters). */
     public List<Map<String, Object>> listActivePublic() throws SQLException {
         Map<String, Object> page = listActivePublicCatalog(
-                null, null, null, null, null, null, null, 1, 500);
+                null, null, null, null, null, null, null, 1, 10_000);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> items = (List<Map<String, Object>>) page.get("items");
         return items != null ? items : List.of();
@@ -213,6 +214,96 @@ public class ProductDAO {
         };
     }
 
+    private static final long SOLD_CACHE_TTL_MS = 60_000L;
+    private static final int LOW_STOCK_PUBLIC_THRESHOLD = 5;
+
+    /** productId -> cached soldLast7Days */
+    private static final ConcurrentHashMap<Long, CachedSoldCount> SOLD_CACHE = new ConcurrentHashMap<>();
+
+    /**
+     * Public social-proof fields only (no admin inventory / cost fields).
+     * {@code lowStock} is remaining units when total active stock is &lt;= 5, else {@code null}.
+     */
+    public Map<String, Object> getPublicSocialProof(long productId) throws SQLException {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("soldLast7Days", getSoldLast7DaysCached(productId));
+        out.put("lowStock", resolveLowStockRemaining(productId));
+        return out;
+    }
+
+    /** Sold quantity in the last 7 days (CANCELLED excluded). Cached 60 seconds in-memory. */
+    public int getSoldLast7DaysCached(long productId) throws SQLException {
+        long now = System.currentTimeMillis();
+        CachedSoldCount cached = SOLD_CACHE.get(productId);
+        if (cached != null && cached.expiresAtMillis() > now) {
+            return cached.count();
+        }
+        int count = countSoldLast7Days(productId);
+        SOLD_CACHE.put(productId, new CachedSoldCount(count, now + SOLD_CACHE_TTL_MS));
+        return count;
+    }
+
+    private int countSoldLast7Days(long productId) throws SQLException {
+        // B2C order_items store variant_id; resolve product via product_variants.
+        String sql = """
+                SELECT COALESCE(SUM(oi.quantity), 0)
+                FROM order_items oi
+                JOIN product_variants pv ON pv.variant_id = oi.variant_id
+                JOIN orders o ON o.order_id = oi.order_id
+                WHERE pv.product_id = ?
+                  AND o.created_at >= (CURRENT_TIMESTAMP - INTERVAL '7 days')
+                  AND o.order_status <> 'CANCELLED'
+                """;
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, productId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
+    }
+
+    /**
+     * Remaining active stock when total is at/below the public low-stock threshold (5).
+     * Returns {@code null} when stock is 0 or above the threshold (no bare inventory leak).
+     */
+    private Integer resolveLowStockRemaining(long productId) throws SQLException {
+        String sql = """
+                SELECT COALESCE(SUM(stock_quantity), 0) AS stock
+                FROM product_variants
+                WHERE product_id = ? AND is_active = TRUE
+                """;
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, productId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int stock = rs.getInt("stock");
+                if (stock > 0 && stock <= LOW_STOCK_PUBLIC_THRESHOLD) {
+                    return stock;
+                }
+                return null;
+            }
+        }
+    }
+
+    private record CachedSoldCount(int count, long expiresAtMillis) {}
+
+    /** True when the product exists and is active (cheap existence check for social-proof). */
+    public boolean existsActivePublic(long productId) throws SQLException {
+        String sql = "SELECT 1 FROM products WHERE product_id = ? AND is_active = TRUE LIMIT 1";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, productId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     /** One active product; null if missing/inactive. */
     public Map<String, Object> getActivePublicById(long productId) throws SQLException {
         String sql = PRODUCT_SELECT + " WHERE p.product_id = ? AND p.is_active = TRUE";
@@ -244,6 +335,7 @@ public class ProductDAO {
         m.put("metaTitle", rs.getString("meta_title"));
         m.put("metaDescription", rs.getString("meta_description"));
         m.put("isFeatured", rs.getBoolean("is_featured"));
+        m.put("freeDelivery", rs.getBoolean("free_delivery"));
         m.put("isActive", rs.getBoolean("is_active"));
         m.put("sortOrder", rs.getInt("sort_order"));
 
@@ -706,7 +798,7 @@ public class ProductDAO {
     /**
      * Create product with optional nested variants/images in one transaction.
      * {@code fields} keys: productName, slug?, shortDescription?, description?, brand?,
-     * specs?, metaTitle?, metaDescription?, isFeatured?, isActive?, sortOrder?, categoryId,
+     * specs?, metaTitle?, metaDescription?, isFeatured?, freeDelivery?, isActive?, sortOrder?, categoryId,
      * variants? (List&lt;Map&gt;), images? (List&lt;Map&gt;).
      */
     @SuppressWarnings("unchecked")
@@ -747,6 +839,7 @@ public class ProductDAO {
 
         String specsJson = buildSpecsJson(fields.get("specs"));
         boolean isFeatured = boolOr(fields.get("isFeatured"), false);
+        boolean freeDelivery = boolOr(fields.get("freeDelivery"), false);
         boolean isActive = boolOr(fields.get("isActive"), true);
         Integer sortOrder = intVal(fields.get("sortOrder"));
         if (sortOrder == null) {
@@ -764,7 +857,7 @@ public class ProductDAO {
                         specsJson,
                         str(fields.get("metaTitle")),
                         str(fields.get("metaDescription")),
-                        isActive, isFeatured, sortOrder, categoryId);
+                        isActive, isFeatured, freeDelivery, sortOrder, categoryId);
 
                 if (variants != null) {
                     for (Map<String, Object> v : variants) {
@@ -838,6 +931,9 @@ public class ProductDAO {
         boolean isFeatured = fields.containsKey("isFeatured")
                 ? boolOr(fields.get("isFeatured"), false)
                 : Boolean.TRUE.equals(existing.get("isFeatured"));
+        boolean freeDelivery = fields.containsKey("freeDelivery")
+                ? boolOr(fields.get("freeDelivery"), false)
+                : Boolean.TRUE.equals(existing.get("freeDelivery"));
         boolean isActive = fields.containsKey("isActive")
                 ? boolOr(fields.get("isActive"), true)
                 : Boolean.TRUE.equals(existing.get("isActive"));
@@ -872,8 +968,8 @@ public class ProductDAO {
                         UPDATE products
                         SET slug = ?, product_name = ?, short_description = ?, description = ?,
                             brand = ?, specs = ?::jsonb, meta_title = ?, meta_description = ?,
-                            is_active = ?, is_featured = ?, sort_order = ?, category_id = ?,
-                            updated_at = now()
+                            is_active = ?, is_featured = ?, free_delivery = ?, sort_order = ?,
+                            category_id = ?, updated_at = now()
                         WHERE product_id = ?
                         """;
                 try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -887,9 +983,10 @@ public class ProductDAO {
                     ps.setString(8, metaDescription);
                     ps.setBoolean(9, isActive);
                     ps.setBoolean(10, isFeatured);
-                    ps.setInt(11, sortOrder);
-                    ps.setInt(12, categoryId);
-                    ps.setLong(13, productId);
+                    ps.setBoolean(11, freeDelivery);
+                    ps.setInt(12, sortOrder);
+                    ps.setInt(13, categoryId);
+                    ps.setLong(14, productId);
                     if (ps.executeUpdate() == 0) {
                         conn.rollback();
                         return null;
@@ -1127,13 +1224,14 @@ public class ProductDAO {
     private long insertProduct(Connection conn, String slug, String productName,
                                String shortDescription, String description, String brand,
                                String specsJson, String metaTitle, String metaDescription,
-                               boolean isActive, boolean isFeatured,
+                               boolean isActive, boolean isFeatured, boolean freeDelivery,
                                int sortOrder, int categoryId) throws SQLException {
         String sql = """
                 INSERT INTO products (
                     slug, product_name, short_description, description, brand, specs,
-                    meta_title, meta_description, is_active, is_featured, sort_order, category_id
-                ) VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
+                    meta_title, meta_description, is_active, is_featured, free_delivery,
+                    sort_order, category_id
+                ) VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING product_id
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -1147,8 +1245,9 @@ public class ProductDAO {
             ps.setString(8, metaDescription);
             ps.setBoolean(9, isActive);
             ps.setBoolean(10, isFeatured);
-            ps.setInt(11, sortOrder);
-            ps.setInt(12, categoryId);
+            ps.setBoolean(11, freeDelivery);
+            ps.setInt(12, sortOrder);
+            ps.setInt(13, categoryId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     throw new SQLException("Failed to insert product");

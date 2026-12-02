@@ -267,6 +267,13 @@ public class AdminProductServlet extends HttpServlet {
         if (featured != null) {
             fields.put("isFeatured", featured);
         }
+        Boolean freeDelivery = JsonUtil.bool(body, "freeDelivery");
+        if (freeDelivery == null) {
+            freeDelivery = JsonUtil.bool(body, "free_delivery");
+        }
+        if (freeDelivery != null) {
+            fields.put("freeDelivery", freeDelivery);
+        }
         Boolean active = JsonUtil.bool(body, "isActive");
         if (active == null) {
             active = JsonUtil.bool(body, "active");

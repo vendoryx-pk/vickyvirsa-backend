@@ -81,9 +81,18 @@ public class DeliverySettingsDAO {
     }
 
     /**
-     * Server-side charge: if freeAbove is null → always flat; else free when subtotal >= freeAbove.
+     * Server-side delivery charge (never trust client-sent fees).
+     * <ul>
+     *   <li>0 if every cart product has {@code free_delivery = true}</li>
+     *   <li>0 if freeAbove threshold is set and subtotal &gt;= freeAbove</li>
+     *   <li>otherwise flat charge</li>
+     * </ul>
      */
-    public static BigDecimal calculateCharge(DeliverySettings settings, BigDecimal subtotal) {
+    public static BigDecimal calculateCharge(DeliverySettings settings, BigDecimal subtotal,
+                                             boolean allItemsFreeDelivery) {
+        if (allItemsFreeDelivery) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
         BigDecimal flat = settings.flatCharge() != null
                 ? settings.flatCharge().setScale(2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
@@ -93,6 +102,11 @@ public class DeliverySettingsDAO {
             return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
         return flat;
+    }
+
+    /** Same as {@link #calculateCharge(DeliverySettings, BigDecimal, boolean)} with no free-delivery products. */
+    public static BigDecimal calculateCharge(DeliverySettings settings, BigDecimal subtotal) {
+        return calculateCharge(settings, subtotal, false);
     }
 
     public static Map<String, Object> toPublicMap(DeliverySettings settings) {

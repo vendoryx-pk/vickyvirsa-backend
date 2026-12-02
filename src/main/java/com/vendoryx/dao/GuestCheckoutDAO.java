@@ -21,7 +21,8 @@ public class GuestCheckoutDAO {
             String variantName,
             String sku,
             BigDecimal price,
-            int stockQuantity
+            int stockQuantity,
+            boolean freeDelivery
     ) {}
 
     public record ShippingQuote(BigDecimal fee, BigDecimal freeOver, String matchedCity) {}
@@ -32,9 +33,19 @@ public class GuestCheckoutDAO {
 
     /** Cheapest active variant for product; locks row. Null if product/variant missing. */
     public CheckoutVariant lockCheapestActiveVariant(Connection conn, long productId) throws SQLException {
+        return loadCheapestActiveVariant(conn, productId, true);
+    }
+
+    /** Cheapest active variant without row lock (cart/checkout quote). */
+    public CheckoutVariant findCheapestActiveVariant(Connection conn, long productId) throws SQLException {
+        return loadCheapestActiveVariant(conn, productId, false);
+    }
+
+    private CheckoutVariant loadCheapestActiveVariant(Connection conn, long productId, boolean forUpdate)
+            throws SQLException {
         String sql = """
                 SELECT v.variant_id, v.product_id, p.product_name, v.variant_name, v.sku,
-                       v.price, v.stock_quantity
+                       v.price, v.stock_quantity, p.free_delivery
                 FROM product_variants v
                 JOIN products p ON p.product_id = v.product_id
                 WHERE v.product_id = ?
@@ -42,8 +53,7 @@ public class GuestCheckoutDAO {
                   AND p.is_active = TRUE
                 ORDER BY v.price ASC, v.sort_order ASC, v.variant_id ASC
                 LIMIT 1
-                FOR UPDATE OF v
-                """;
+                """ + (forUpdate ? " FOR UPDATE OF v" : "");
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, productId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -57,7 +67,8 @@ public class GuestCheckoutDAO {
                         rs.getString("variant_name"),
                         rs.getString("sku"),
                         rs.getBigDecimal("price"),
-                        rs.getInt("stock_quantity")
+                        rs.getInt("stock_quantity"),
+                        rs.getBoolean("free_delivery")
                 );
             }
         }

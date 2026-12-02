@@ -111,6 +111,7 @@ public class OrderService {
                 List<CheckoutVariant> lines = new ArrayList<>();
                 List<Integer> quantities = new ArrayList<>();
                 BigDecimal subtotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                boolean allItemsFreeDelivery = true;
 
                 for (Map.Entry<Long, Integer> e : merged.entrySet()) {
                     long productId = e.getKey();
@@ -123,16 +124,23 @@ public class OrderService {
                     if (!guestCheckoutDAO.deductVariantStock(conn, variant.variantId(), qty)) {
                         throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST, "out of stock");
                     }
+                    if (!variant.freeDelivery()) {
+                        allItemsFreeDelivery = false;
+                    }
                     BigDecimal unit = variant.price().setScale(2, RoundingMode.HALF_UP);
                     subtotal = subtotal.add(unit.multiply(BigDecimal.valueOf(qty)));
                     lines.add(variant);
                     quantities.add(qty);
                 }
                 subtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
+                if (lines.isEmpty()) {
+                    allItemsFreeDelivery = false;
+                }
 
-                // Server-side delivery charge from delivery_settings (ignore any client fee).
+                // Server-side delivery charge (ignore any client fee).
                 DeliverySettings deliverySettings = deliverySettingsDAO.get(conn);
-                BigDecimal deliveryCharge = DeliverySettingsDAO.calculateCharge(deliverySettings, subtotal);
+                BigDecimal deliveryCharge = DeliverySettingsDAO.calculateCharge(
+                        deliverySettings, subtotal, allItemsFreeDelivery);
                 BigDecimal discount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
                 BigDecimal total = subtotal.add(deliveryCharge).subtract(discount)
                         .setScale(2, RoundingMode.HALF_UP);
@@ -177,6 +185,72 @@ public class OrderService {
             } finally {
                 conn.setAutoCommit(true);
             }
+        }
+    }
+
+    /**
+     * Cart/checkout delivery quote — same server rule as {@link #placeGuestOrder}.
+     * Client prices / delivery fees are ignored; prices come from cheapest active variants.
+     */
+    public Map<String, Object> quoteGuestDelivery(List<Map.Entry<Integer, Integer>> rawItems)
+            throws BusinessException, SQLException {
+        if (rawItems == null || rawItems.isEmpty()) {
+            throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST, "items must not be empty");
+        }
+
+        Map<Long, Integer> merged = new LinkedHashMap<>();
+        for (Map.Entry<Integer, Integer> entry : rawItems) {
+            Integer productId = entry.getKey();
+            Integer qty = entry.getValue();
+            if (productId == null || productId <= 0 || qty == null || qty < 1 || qty > 10) {
+                throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST,
+                        "Each item needs valid productId and quantity 1..10");
+            }
+            long pid = productId.longValue();
+            merged.merge(pid, qty, Integer::sum);
+            if (merged.get(pid) > 10) {
+                throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST,
+                        "quantity 1..10 per product");
+            }
+        }
+
+        try (Connection conn = DBConnection.getConnection()) {
+            BigDecimal subtotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            boolean allItemsFreeDelivery = true;
+            int lineCount = 0;
+
+            for (Map.Entry<Long, Integer> e : merged.entrySet()) {
+                long productId = e.getKey();
+                int qty = e.getValue();
+                CheckoutVariant variant = guestCheckoutDAO.findCheapestActiveVariant(conn, productId);
+                if (variant == null) {
+                    throw new BusinessException(HttpServletResponse.SC_BAD_REQUEST,
+                            "Product not found or inactive: " + productId);
+                }
+                if (!variant.freeDelivery()) {
+                    allItemsFreeDelivery = false;
+                }
+                BigDecimal unit = variant.price().setScale(2, RoundingMode.HALF_UP);
+                subtotal = subtotal.add(unit.multiply(BigDecimal.valueOf(qty)));
+                lineCount++;
+            }
+            subtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
+            if (lineCount == 0) {
+                allItemsFreeDelivery = false;
+            }
+
+            DeliverySettings deliverySettings = deliverySettingsDAO.get(conn);
+            BigDecimal deliveryCharge = DeliverySettingsDAO.calculateCharge(
+                    deliverySettings, subtotal, allItemsFreeDelivery);
+            BigDecimal total = subtotal.add(deliveryCharge).setScale(2, RoundingMode.HALF_UP);
+
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("subtotal", subtotal);
+            out.put("deliveryCharge", deliveryCharge);
+            out.put("total", total);
+            out.put("allItemsFreeDelivery", allItemsFreeDelivery);
+            out.putAll(DeliverySettingsDAO.toPublicMap(deliverySettings));
+            return out;
         }
     }
 

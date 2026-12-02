@@ -65,7 +65,9 @@ public class AppServer {
         System.out.println(" VickyVirsa backend is running");
         System.out.println(" http://0.0.0.0:" + port);
         System.out.println(" GET  /health  and  GET /api/health");
-        System.out.println(" Public: GET /api/products, POST /api/orders/guest");
+        System.out.println(" Public: GET /api/products, GET /api/products/{id}/social-proof,");
+        System.out.println("         POST /api/products/{id}/viewing, GET|POST /api/delivery-info,");
+        System.out.println("         POST /api/orders/guest");
         System.out.println(" Admin: /api/admin/* (JWT OWNER|STAFF)");
         logEmailConfigStatus();
         System.out.println("========================================");

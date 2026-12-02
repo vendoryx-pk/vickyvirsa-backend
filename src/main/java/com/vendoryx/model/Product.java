@@ -14,6 +14,7 @@ public class Product {
     private String unitOfMeasure;
     private String imageUrl;
     private boolean active;
+    private boolean freeDelivery;
     private Boolean inStock;
     private Integer stockQuantity;
     private Integer lowStockThreshold;
@@ -106,6 +107,14 @@ public class Product {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public boolean isFreeDelivery() {
+        return freeDelivery;
+    }
+
+    public void setFreeDelivery(boolean freeDelivery) {
+        this.freeDelivery = freeDelivery;
     }
 
     public Boolean getInStock() {
