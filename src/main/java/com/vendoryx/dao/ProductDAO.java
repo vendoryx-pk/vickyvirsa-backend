@@ -3,6 +3,7 @@ package com.vendoryx.dao;
 import com.google.gson.JsonSyntaxException;
 import com.vendoryx.config.DBConnection;
 import com.vendoryx.util.JsonUtil;
+import com.vendoryx.util.ProductImageUrlUtil;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -507,7 +508,7 @@ public class ProductDAO {
                     img.put("imageId", rs.getLong("image_id"));
                     long variantId = rs.getLong("variant_id");
                     img.put("variantId", rs.wasNull() ? null : variantId);
-                    img.put("imageUrl", rs.getString("image_url"));
+                    img.put("imageUrl", ProductImageUrlUtil.normalize(rs.getString("image_url")));
                     img.put("altText", rs.getString("alt_text"));
                     img.put("sortOrder", rs.getInt("sort_order"));
                     img.put("isPrimary", rs.getBoolean("is_primary"));
@@ -522,14 +523,16 @@ public class ProductDAO {
         if (images == null || images.isEmpty()) {
             return null;
         }
+        // rows already ordered: is_primary DESC, sort_order ASC
+        List<String> ordered = new ArrayList<>();
         for (Map<String, Object> img : images) {
-            Object primary = img.get("isPrimary");
-            if (primary instanceof Boolean b && b) {
-                return (String) img.get("imageUrl");
+            String url = ProductImageUrlUtil.normalize((String) img.get("imageUrl"));
+            if (url != null) {
+                ordered.add(url);
             }
         }
-        // Already ordered: is_primary DESC, sort_order ASC — first row is best fallback
-        return (String) images.get(0).get("imageUrl");
+        // Prefer Cloudinary/https over legacy relative /products/... paths.
+        return ProductImageUrlUtil.pickPreferred(ordered);
     }
 
     private void applyMinVariantPricing(Map<String, Object> product, List<Map<String, Object>> variants) {
@@ -739,7 +742,7 @@ public class ProductDAO {
         img.put("imageId", rs.getLong("image_id"));
         long variantId = rs.getLong("variant_id");
         img.put("variantId", rs.wasNull() ? null : variantId);
-        img.put("imageUrl", rs.getString("image_url"));
+        img.put("imageUrl", ProductImageUrlUtil.normalize(rs.getString("image_url")));
         img.put("altText", rs.getString("alt_text"));
         int sortOrder = rs.getInt("sort_order");
         img.put("sortOrder", rs.wasNull() ? null : sortOrder);
@@ -1121,10 +1124,11 @@ public class ProductDAO {
         if (productId == null || productId <= 0) {
             throw new IllegalArgumentException("productId is required");
         }
-        String imageUrl = str(fields.get("imageUrl"));
+        String imageUrl = ProductImageUrlUtil.normalize(str(fields.get("imageUrl")));
         if (imageUrl == null || imageUrl.isBlank()) {
             throw new IllegalArgumentException("imageUrl is required");
         }
+        fields.put("imageUrl", imageUrl);
         try (Connection conn = DBConnection.getConnection()) {
             conn.setAutoCommit(false);
             try {
@@ -1148,8 +1152,8 @@ public class ProductDAO {
         }
         long productId = ((Number) existing.get("productId")).longValue();
         String imageUrl = fields.containsKey("imageUrl")
-                ? str(fields.get("imageUrl"))
-                : (String) existing.get("imageUrl");
+                ? ProductImageUrlUtil.normalize(str(fields.get("imageUrl")))
+                : ProductImageUrlUtil.normalize((String) existing.get("imageUrl"));
         if (imageUrl == null || imageUrl.isBlank()) {
             throw new IllegalArgumentException("imageUrl is required");
         }
@@ -1398,7 +1402,7 @@ public class ProductDAO {
 
     private long insertImage(Connection conn, long productId, Map<String, Object> fields)
             throws SQLException {
-        String imageUrl = str(fields.get("imageUrl"));
+        String imageUrl = ProductImageUrlUtil.normalize(str(fields.get("imageUrl")));
         if (imageUrl == null || imageUrl.isBlank()) {
             throw new IllegalArgumentException("imageUrl is required");
         }
