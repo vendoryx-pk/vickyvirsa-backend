@@ -48,7 +48,8 @@ public final class EnvConfig {
         System.err.println("Required: DB_URL (or VENDORYX_DB_URL), DB_USER, DB_PASSWORD,");
         System.err.println("          VENDORYX_JWT_SECRET (>=32 characters)");
         System.err.println("Optional: CORS_ALLOWED_ORIGINS, PORT (default 8080), CLOUDINARY_*,");
-        System.err.println("          RESEND_API_KEY, MAIL_FROM, OWNER_NOTIFY_EMAIL, ADMIN_URL");
+        System.err.println("          RESEND_API_KEY, MAIL_FROM, OWNER_NOTIFY_EMAIL, ADMIN_URL,");
+        System.err.println("          META_PIXEL_ID, META_CAPI_ACCESS_TOKEN, META_CAPI_ENABLED");
         throw new IllegalStateException(message);
     }
 }

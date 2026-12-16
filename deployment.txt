@@ -1,0 +1,96 @@
+VickyVirsa Backend — Deploy Cheatsheet
+Live API: https://api.vickyvirsa.com
+Repo: https://github.com/vendoryx-pk/vickyvirsa-backend.git
+VPS paths (actual live):
+  JAR:  /home/abdullah/apps/vickyvirsa/backend/vendoryx-backend.jar
+  ENV:  /home/abdullah/apps/vickyvirsa/backend/.env
+  Logs: /home/abdullah/apps/vickyvirsa/logs/app.log
+  Service name: vickyvirsa
+
+═══════════════════════════════════════════════════════════
+1) Har kaam ke baad — code GitHub pe upload
+═══════════════════════════════════════════════════════════
+cd E:\VickyVirsa.PK\VickyVirsa-backend
+git status
+git add .
+git commit -m "Your message"
+git push origin main
+
+→ Git backup / history ke liye zaroori.
+→ Git push se LIVE API auto-update NAHI hota — neeche JAR + restart karna padta hai.
+
+═══════════════════════════════════════════════════════════
+2) Local — naya JAR banao
+═══════════════════════════════════════════════════════════
+cd E:\VickyVirsa.PK\VickyVirsa-backend
+mvn clean package -DskipTests
+→ Artifact: target/vendoryx-backend.jar
+
+═══════════════════════════════════════════════════════════
+3) VPS pe JAR upload (WinSCP ya scp)
+═══════════════════════════════════════════════════════════
+WinSCP:
+  Local:  target\vendoryx-backend.jar
+  Remote: /home/abdullah/apps/vickyvirsa/backend/vendoryx-backend.jar
+  → replace / overwrite
+
+Ya PowerShell/scp:
+  scp target/vendoryx-backend.jar abdullah@YOUR_VPS_IP:/home/abdullah/apps/vickyvirsa/backend/vendoryx-backend.jar
+
+═══════════════════════════════════════════════════════════
+4) Server restart (PuTTY / SSH) — ZAROORI
+═══════════════════════════════════════════════════════════
+sudo systemctl restart vickyvirsa
+sudo systemctl status vickyvirsa
+
+Live logs:
+  tail -f /home/abdullah/apps/vickyvirsa/logs/app.log
+  (band: Ctrl+C)
+
+Agar status active (running) nahi → logs dekho, fix karo, phir restart.
+
+═══════════════════════════════════════════════════════════
+5) Live smoke test
+═══════════════════════════════════════════════════════════
+curl -s https://api.vickyvirsa.com/api/health
+curl -s https://api.vickyvirsa.com/api/categories
+curl -s "https://api.vickyvirsa.com/api/products?page=1&size=5"
+
+Browser: https://vickyvirsa.com se product / checkout try karo (CORS + API).
+
+═══════════════════════════════════════════════════════════
+6) .env / secrets change (kabhi kabhi)
+═══════════════════════════════════════════════════════════
+nano /home/abdullah/apps/vickyvirsa/backend/.env
+→ Ctrl+O Enter save, Ctrl+X exit
+→ phir zaroor:
+sudo systemctl restart vickyvirsa
+
+CORS check (secrets hide):
+  grep CORS /home/abdullah/apps/vickyvirsa/backend/.env
+
+Live CORS mein yeh hona chahiye:
+  https://vickyvirsa.com,https://www.vickyvirsa.com
+
+Meta CAPI (Purchase server events) — .env mein:
+  META_PIXEL_ID=2015297212482322
+  META_CAPI_ACCESS_TOKEN=...
+  META_CAPI_API_VERSION=v21.0
+  META_CAPI_ENABLED=true
+
+═══════════════════════════════════════════════════════════
+7) Neon SQL migrations (naya SQL file add hua ho to)
+═══════════════════════════════════════════════════════════
+Neon SQL Editor pe pehle migration chalao, phir JAR deploy.
+List / detail: deploy/VPS_DEPLOY.md  aur  README_DEPLOY.md
+
+═══════════════════════════════════════════════════════════
+Short daily flow (yaad rakho)
+═══════════════════════════════════════════════════════════
+1. Code fix → git add/commit/push (GitHub)
+2. mvn clean package -DskipTests
+3. WinSCP se JAR replace
+4. sudo systemctl restart vickyvirsa
+5. /api/health check
+
+Frontend live: Cloudflare Pages (sirf git push) → frontend/deployment.txt

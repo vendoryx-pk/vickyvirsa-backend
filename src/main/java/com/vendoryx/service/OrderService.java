@@ -48,13 +48,16 @@ public class OrderService {
     /**
      * Guest B2C COD checkout against VickyVirsa Neon schema.
      * Body: customerName, phone, address, city, notes?, email?, whatsapp?, marketingConsent?,
-     * items[{productId, quantity}]. productId → cheapest active variant; client prices ignored.
+     * metaEventId?, items[{productId, quantity}]. productId → cheapest active variant; client prices ignored.
      * Customer upsert runs in the same DB transaction as the order.
+     * After commit: owner email + Meta CAPI Purchase (same event_id as browser Pixel).
      */
     public Map<String, Object> placeGuestOrder(String customerName, String phone, String address,
                                                String city, String notes, String email,
                                                String whatsapp, Boolean marketingConsent,
-                                               List<Map.Entry<Integer, Integer>> rawItems)
+                                               List<Map.Entry<Integer, Integer>> rawItems,
+                                               String metaEventId, String clientIp,
+                                               String clientUserAgent)
             throws BusinessException, SQLException {
 
         String name = requireText(customerName, "customerName");
@@ -167,12 +170,20 @@ public class OrderService {
 
                 conn.commit();
 
-                // Email AFTER commit — failures must never affect the order response
+                // Side-effects AFTER commit — failures must never affect the order response
                 try {
                     OwnerOrderAlertService.getInstance().notifyNewGuestOrderAsync(
                             created, name, phoneE164, addr, cityNorm, lines, quantities);
                 } catch (Exception mailEx) {
                     System.err.println("Failed to schedule owner order alert: " + mailEx.getMessage());
+                }
+                try {
+                    MetaConversionsApiService.getInstance().sendPurchaseAsync(
+                            metaEventId, created, lines, quantities,
+                            name, phoneE164, emailNorm, cityNorm, marketingConsent,
+                            clientIp, clientUserAgent);
+                } catch (Exception metaEx) {
+                    System.err.println("Failed to schedule Meta CAPI Purchase: " + metaEx.getMessage());
                 }
 
                 return guestCheckoutDAO.toResponse(created);

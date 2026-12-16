@@ -23,7 +23,8 @@ import java.util.Map;
 /**
  * Public guest checkout (no auth) — VickyVirsa B2C.
  * Body: { customerName, phone, address, city, notes?, email?, whatsapp?, marketingConsent?,
- *         items:[{productId, quantity}] }
+ *         metaEventId?, items:[{productId, quantity}] }
+ * metaEventId = browser Pixel Purchase eventID (Meta CAPI dedupe).
  */
 public class GuestOrderServlet extends HttpServlet {
 
@@ -53,6 +54,7 @@ public class GuestOrderServlet extends HttpServlet {
             String notes = JsonUtil.text(body, "notes");
             String email = JsonUtil.textAny(body, "email");
             String whatsapp = JsonUtil.textAny(body, "whatsapp", "whatsApp");
+            String metaEventId = JsonUtil.textAny(body, "metaEventId", "meta_event_id", "eventID", "eventId");
             Boolean marketingConsent = JsonUtil.bool(body, "marketingConsent");
             if (marketingConsent == null) {
                 marketingConsent = JsonUtil.bool(body, "marketing_consent");
@@ -77,8 +79,12 @@ public class GuestOrderServlet extends HttpServlet {
                 items.add(new AbstractMap.SimpleEntry<>(productId, quantity));
             }
 
+            String clientIp = clientIp(request);
+            String clientUserAgent = request.getHeader("User-Agent");
+
             Map<String, Object> created = orderService.placeGuestOrder(
-                    customerName, phone, address, city, notes, email, whatsapp, marketingConsent, items);
+                    customerName, phone, address, city, notes, email, whatsapp, marketingConsent, items,
+                    metaEventId, clientIp, clientUserAgent);
             JsonUtil.writeSuccess(response, "Order placed", created);
         } catch (BusinessException e) {
             JsonUtil.writeError(response, e.getHttpStatus(), e.getMessage());
@@ -88,5 +94,21 @@ public class GuestOrderServlet extends HttpServlet {
             e.printStackTrace();
             JsonUtil.writeError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Database error");
         }
+    }
+
+    /** Prefer first X-Forwarded-For hop (VPS / proxy), else remote addr. */
+    private static String clientIp(HttpServletRequest request) {
+        String xff = request.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.isBlank()) {
+            String first = xff.split(",")[0].trim();
+            if (!first.isEmpty()) {
+                return first;
+            }
+        }
+        String realIp = request.getHeader("X-Real-IP");
+        if (realIp != null && !realIp.isBlank()) {
+            return realIp.trim();
+        }
+        return request.getRemoteAddr();
     }
 }
