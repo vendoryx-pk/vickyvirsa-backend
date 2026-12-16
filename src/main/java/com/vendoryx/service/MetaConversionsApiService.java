@@ -109,13 +109,17 @@ public class MetaConversionsApiService {
         String version = apiVersion();
 
         JsonObject userData = new JsonObject();
-        if (marketingConsent) {
+        // Purchase CAPI: always send hashed phone/name/city so Meta accepts the event.
+        // Email only when present. Extra advanced-match fields OK with or without marketingConsent
+        // (order already collected these for COD fulfillment).
+        addHashed(userData, "ph", normalizePhoneDigits(phoneE164));
+        String[] nameParts = splitName(customerName);
+        addHashed(userData, "fn", nameParts[0]);
+        addHashed(userData, "ln", nameParts[1]);
+        addHashed(userData, "ct", normalizeCity(city));
+        addHashed(userData, "country", "pk");
+        if (email != null && !email.isBlank()) {
             addHashed(userData, "em", normalizeEmail(email));
-            addHashed(userData, "ph", normalizePhoneDigits(phoneE164));
-            String[] nameParts = splitName(customerName);
-            addHashed(userData, "fn", nameParts[0]);
-            addHashed(userData, "ln", nameParts[1]);
-            addHashed(userData, "ct", normalizeCity(city));
         }
         if (clientIp != null) {
             userData.addProperty("client_ip_address", clientIp);

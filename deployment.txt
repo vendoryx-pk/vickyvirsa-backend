@@ -72,11 +72,14 @@ CORS check (secrets hide):
 Live CORS mein yeh hona chahiye:
   https://vickyvirsa.com,https://www.vickyvirsa.com
 
-Meta CAPI (Purchase server events) — .env mein:
+Meta CAPI (Purchase server events) — code already ready; sirf VPS .env pe token:
   META_PIXEL_ID=2015297212482322
-  META_CAPI_ACCESS_TOKEN=...
+  META_CAPI_ACCESS_TOKEN=<Meta Events Manager → Settings → Conversions API>
   META_CAPI_API_VERSION=v21.0
   META_CAPI_ENABLED=true
+  → save + sudo systemctl restart vickyvirsa
+  → Token empty ho to orders chalenge, sirf server Purchase skip hoga
+  → Test: Events Manager → Test Events → place order → Purchase (browser + Server) same event_id
 
 ═══════════════════════════════════════════════════════════
 7) Neon SQL migrations (naya SQL file add hua ho to)
